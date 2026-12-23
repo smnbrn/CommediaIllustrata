@@ -8,14 +8,19 @@ using UnityEditor;
 // e a fine build tornano al loro posto.
 public static class EsclusioneModelli
 {
-    public static readonly string[] INFERNO = { "Alberi", "AlberoMorto", "Caronte", "Castello", "Caverna", "Cerbero", "Colle", "Ghiaccio", "Lucifero", "Massi", "Ponte", "Sarcofago" };
+    public static readonly string[] INFERNO = { "Alberi", "AlberoMorto", "Anime", "Caronte", "Castello", "Caverna", "Cerbero", "Colle", "Ghiaccio", "Lucifero", "Massi", "Ponte", "Sarcofago", "Terra" };
     public static readonly string[] PURGATORIO = { "AlberiCespugli", "AlberiFiori", "AngeloArgento", "AngeloMarmo", "AngeloOttone", "Arco", "Bambu", "Barca", "Candele", "Carro", "Catone", "DonnaFuse", "DonnaRuby", "Monaco", "Montagna", "Piante", "Querce", "Rocce", "Rosa", "Scala", "Serpente" };
+    // il Purgatorio di oggi è tutto in Resources/Purgatorio: di Modelli usa solo due texture di Terra
+    public static readonly string[] SOLO_INFERNO = { "Assets/Resources/Inferno", "Assets/Resources/Modelli/Terra/Suolo.png", "Assets/Resources/Modelli/Terra/Iscrizione.png" };
+    public static readonly string[] SOLO_PURGATORIO = { "Assets/Resources/Purgatorio" };
+    // modelli della prima versione dell'Inferno, che le scene di oggi non usano più
+    public static readonly string[] IN_DISUSO = { "Alberi", "AlberoMorto", "Caverna", "Colle", "Ponte", "Sarcofago" };
     const string RADICE = "Assets/Resources/Modelli";
     const string ESCLUSI = "Assets/Esclusi";
 
     public class Spostati { public readonly List<string[]> coppie = new List<string[]>(); }
 
-    public static Spostati Escludi(string[] modelli, bool musica)
+    public static Spostati Escludi(string[] modelli, bool musica, string[] altri)
     {
         var s = new Spostati();
         if (!AssetDatabase.IsValidFolder(ESCLUSI)) AssetDatabase.CreateFolder("Assets", "Esclusi");
@@ -25,6 +30,12 @@ public static class EsclusioneModelli
             if (!AssetDatabase.IsValidFolder(da)) continue;
             string err = AssetDatabase.MoveAsset(da, a);
             if (string.IsNullOrEmpty(err)) s.coppie.Add(new[] { da, a }); else UnityEngine.Debug.LogWarning("[Esplora] Non riesco a escludere " + n + ": " + err);
+        }
+        foreach (var da in altri)
+        {
+            string a = ESCLUSI + "/" + Path.GetFileName(da); if (!AssetDatabase.IsValidFolder(da) && !File.Exists(da)) continue;
+            string err = AssetDatabase.MoveAsset(da, a);
+            if (string.IsNullOrEmpty(err)) s.coppie.Add(new[] { da, a }); else UnityEngine.Debug.LogWarning("[Esplora] Non riesco a escludere " + da + ": " + err);
         }
         if (musica && AssetDatabase.IsValidFolder("Assets/StreamingAssets/Audio"))
         {

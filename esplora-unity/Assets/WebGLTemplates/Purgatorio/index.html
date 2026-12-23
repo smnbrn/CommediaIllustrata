@@ -15,11 +15,11 @@
     <style>
       html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
       body { background: var(--carta); }
-      #unity-canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; background: #d9c6d6; }
+      #unity-canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; background: #1a2138; }
 
       /* caricamento: carta e inchiostro, come il resto del sito */
       #caricamento { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center;
-                     background: var(--carta); color: var(--inchiostro); gap: 0.9rem; text-align: center; padding: 0 1rem; }
+                     background: var(--carta); color: var(--inchiostro); gap: 0.9rem; text-align: center; padding: 0 1rem; transition: opacity 0.9s ease; }
       #titolo { font-size: 1.35rem; font-variant: small-caps; letter-spacing: 0.04em; }
       #dettaglio { font-size: 0.95rem; font-style: italic; color: var(--tenue); max-width: 20rem; }
       #barra { width: min(280px, 70vw); height: 4px; background: var(--linea); border-radius: 2px; overflow: hidden; }
@@ -58,6 +58,21 @@
       .e3-vuoto { margin: 0; font-style: italic; color: var(--tenue); }
       #compatta3d { display: none; }
 
+      /* nomi dei luoghi scritti sopra la scena, e i primi versi della cantica */
+      #etichette { position: fixed; inset: 0; z-index: 5; overflow: hidden; pointer-events: none; transition: opacity 0.9s ease; }
+      #etichette span { position: absolute; left: 0; top: 0; padding-left: 0.75rem; white-space: nowrap; font-size: 1.02rem; font-weight: 500; line-height: 1; color: #fffaf0; opacity: 0;
+                        text-shadow: 0 0 2px #120c1e, 0 0 4px #120c1e, 0 0 9px rgb(18 12 30 / 0.95), 0 1px 14px rgb(18 12 30 / 0.7); will-change: transform; }
+      #etichette span[data-scelto="1"] { font-size: 1.12rem; color: #ffd9a0; }
+      #iscrizione3d { position: fixed; z-index: 6; left: 50%; top: 46%; transform: translate(-50%, -50%); margin: 0; width: min(92vw, 46rem); text-align: center; pointer-events: none;
+                      font-size: clamp(1.3rem, 3.6vw, 2.3rem); line-height: 1.25; letter-spacing: 0.02em; color: #fdf3df; text-shadow: 0 0 24px rgb(20 30 70 / 0.75), 0 2px 10px rgb(10 14 34 / 0.9);
+                      opacity: 0; transition: opacity 0.9s ease; }
+      #iscrizione3d[data-si="1"] { opacity: 1; }
+      #iscrizione3d small { display: block; margin-top: 0.35rem; font-size: 0.42em; letter-spacing: 0.02em; font-style: italic; color: #e6dcc8; }
+      #invito3d { position: fixed; z-index: 13; left: 50%; bottom: 3.6rem; transform: translateX(-50%); margin: 0; padding: 0.35rem 1.1rem; border-radius: 999px; text-align: center;
+                  font-size: 1.05rem; font-style: italic; color: var(--inchiostro); background: color-mix(in srgb, var(--carta) 92%, transparent); border: 1px solid var(--linea); pointer-events: none; }
+      #invito3d[hidden] { display: none; }
+      @media (prefers-reduced-motion: reduce) { #iscrizione3d { transition: none; } }
+
       /* in basso: i soliti collegamenti, discreti */
       #torna { position: fixed; z-index: 14; right: 0.75rem; bottom: 0.75rem; padding: 0.3rem 0.8rem; font-size: 0.95rem; color: var(--inchiostro); text-decoration: none;
                background: color-mix(in srgb, var(--carta) 92%, transparent); border: 1px solid var(--linea); border-radius: 999px; }
@@ -84,7 +99,7 @@
         #crediti { max-width: calc(100vw - 12.5rem); }
         .cr-lungo { display: none; }
         #crediti[open] { max-width: calc(100vw - 1.5rem); }
-        #pannello3d { left: 0.5rem; right: 0.5rem; width: auto; top: auto; bottom: 3.1rem; max-height: 56vh; }
+        #pannello3d { left: 0.5rem; right: 0.5rem; width: auto; top: auto; bottom: 3.1rem; max-height: 52vh; }
         #pannello3d .tavola-cornice { height: min(26vh, 13rem); }
         #pannello3d[data-compatto="1"] > :not(.e3-testa) { display: none; }
         #pannello3d[data-compatto="1"] { padding: 0.6rem 0.9rem; cursor: pointer; }
@@ -95,6 +110,9 @@
   </head>
   <body>
     <canvas id="unity-canvas" tabindex="-1"></canvas>
+    <div id="etichette" aria-hidden="true"></div>
+    <p id="iscrizione3d" aria-hidden="true">Per correr miglior acque alza le vele<br>omai la navicella del mio ingegno<small>Purgatorio I, 1-2</small></p>
+    <p id="invito3d" hidden>Tocca un luogo del monte, o premi Viaggio</p>
     <header class="testata" id="testata">
       <a class="marchio" href="../index.html#purgatorio/1" aria-label="Commedia Illustrata, torna alla lettura">
         <span class="marchio-nome">Commedia <em>Illustrata</em></span>
@@ -145,37 +163,36 @@
     <div id="caricamento">
       <div id="titolo">Salita in corso…</div>
       <div id="barra"><div id="avanzamento"></div></div>
-      <div id="dettaglio">Al primo accesso si scaricano alcuni MB; le volte dopo parte subito.</div>
+      <div id="dettaglio">Al primo accesso si scaricano circa 9 MB; le volte dopo parte subito.</div>
     </div>
     <a id="torna" href="../index.html#purgatorio/1">← Torna alla lettura</a>
-    <details id="crediti"><summary><span class="cr-lungo">Crediti dei modelli 3D</span><span class="cr-corto">Crediti 3D</span></summary>Modelli 3D su Sketchfab (CC BY 4.0):
-      <a href="https://sketchfab.com/3d-models/angel-old-marble-version-2c879fc654b44f5e8d12527948535b51" target="_blank" rel="noopener">«Angel (old marble version), (brass version), (silver version)»</a> di SebastianSosnowski,
-      <a href="https://sketchfab.com/3d-models/83c4290cd4b648fd942d4bbc2280a3f6" target="_blank" rel="noopener">«Snake attack Animations (Multiple)»</a> di Imagigoo,
-      <a href="https://sketchfab.com/3d-models/ce1a2d2f7df94c9baf72b7cc1a1c1eea" target="_blank" rel="noopener">«Palace Arch with decorative columns»</a> di Samuel F. Angrick-Johanns (Oneironauticus),
-      <a href="https://sketchfab.com/3d-models/53e52c0fa88a4aa58ad86db4c569c96b" target="_blank" rel="noopener">«Stone_Stair_Case»</a> di GetDeadEntertainment,
-      <a href="https://sketchfab.com/3d-models/d841c3bcc5324daebee50f45619e05fc" target="_blank" rel="noopener">«oak trees»</a> di DJMaesen,
-      <a href="https://sketchfab.com/3d-models/f2a25ee70df440c9ab03d57aba2dc3f2" target="_blank" rel="noopener">«Trees and bush Pack LOWPOLY»</a> di sixonetwo,
-      <a href="https://sketchfab.com/3d-models/6281bf3703584323bb4d8326f1f1b59d" target="_blank" rel="noopener">«Rose»</a> di Heliona,
-      <a href="https://sketchfab.com/3d-models/442904f26b87407d98871b50b49c4169" target="_blank" rel="noopener">«Low poly trees, flowers and grass»</a> di MMC Works,
-      <a href="https://sketchfab.com/3d-models/d866603021fa4939b8e7bc28f22bb47c" target="_blank" rel="noopener">«Stylized Plant Pack»</a> di Marbles studio,
-      <a href="https://sketchfab.com/3d-models/c6436897da494b4e8e1f8188aea620c6" target="_blank" rel="noopener">«.Fuse Woman 1»</a> di Leonardo Carvalho,
-      <a href="https://sketchfab.com/3d-models/b931ac3a10ca4ae7a9bb5bf3ac04d93e" target="_blank" rel="noopener">«Ruby character»</a> di dafna290,
-      <a href="https://sketchfab.com/3d-models/c4ee19920e9b45aaa6ebe37839b1ad2a" target="_blank" rel="noopener">«Medieval wooden cart»</a> di rakutin,
-      <a href="https://sketchfab.com/3d-models/92bb9f59fd9046b1beb9dca6b21489e2" target="_blank" rel="noopener">«Candles»</a> di thegraphicsgeek,
-      <a href="https://sketchfab.com/3d-models/f3e0a67b9ca243b09119177649f21e17" target="_blank" rel="noopener">«Stone Pack»</a> di ashkan.fancy,
-      <a href="https://sketchfab.com/3d-models/cf8c27b8cc8344a78755505ee42e5a18" target="_blank" rel="noopener">«Mountain low poly»</a> di Mehdi Shahsavan,
-      <a href="https://sketchfab.com/3d-models/e9f9fa5397814f81bf85ad06acf5bf30" target="_blank" rel="noopener">«Free Bamboo Set»</a> di JonhGillessen;
-      <a href="https://sketchfab.com/3d-models/c62fa438ea0e464dbb23e0ca5ff03727" target="_blank" rel="noopener">«Old wooden boat»</a> di pnhtuan,
-      <a href="https://sketchfab.com/3d-models/4903fccbe4d94eeda581e7fd3870d90d" target="_blank" rel="noopener">«Wise Man Rigged 3D Model»</a> di CG-Moon (Catone),
-      <a href="https://sketchfab.com/3d-models/36e72d20f4354cdc8de26c4aa8ef00bb" target="_blank" rel="noopener">«mendicant monk (low poly)»</a> di Götz von Berlichingen (anime penitenti).
-      Musica e suoni generati dal programma.
-      Alleggeriti e adattati.</details>
+    <details id="crediti"><summary><span class="cr-lungo">Come è fatto</span><span class="cr-corto">Come è fatto</span></summary>Il monte, il mare, gli alberi, le anime, gli angeli, i rilievi e il corteo sono modellati da programmi scritti per questo progetto; anche la musica e i suoni sono generati.
+      Le scene seguono il testo del <i>Purgatorio</i>, le tavole nella scheda portano il nome del loro autore.</details>
     <script src="Build/{{{ LOADER_FILENAME }}}"></script>
     <script>
       var avanz = document.getElementById("avanzamento");
       var titolo = document.getElementById("titolo");
       var dettaglio = document.getElementById("dettaglio");
-      var telefono = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+      var telefono = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent), integrata = false, quota3d = 1;
+      try {   // una scheda grafica integrata disegna bene la scena, ma con meno punti
+        var gp = document.createElement("canvas").getContext("webgl2"), ge = gp && gp.getExtension("WEBGL_debug_renderer_info");
+        integrata = /Intel|UHD|Iris|Vega \d|Radeon\(TM\) Graphics|SwiftShader|llvmpipe|Basic Render/i.test(ge ? gp.getParameter(ge.UNMASKED_RENDERER_WEBGL) : ""); var gx = gp && gp.getExtension("WEBGL_lose_context"); if (gx) gx.loseContext();
+      } catch (e) {}
+      // certi touchpad premono e rilasciano nello stesso istante: Unity guarda il mouse una volta per fotogramma e perderebbe il clic
+      (function () {
+        var giu = 0;
+        window.addEventListener("mousedown", function (e) { if (e.target.id === "unity-canvas") giu = performance.now(); }, true);
+        window.addEventListener("mouseup", function (e) {
+          if (!e.isTrusted || e.target.id !== "unity-canvas" || performance.now() - giu > 60) return;
+          e.stopImmediatePropagation(); var t = e.target, o = { bubbles: true, cancelable: true, view: window, clientX: e.clientX, clientY: e.clientY, screenX: e.screenX, screenY: e.screenY, button: e.button };
+          setTimeout(function () { t.dispatchEvent(new MouseEvent("mouseup", o)); }, 70);
+        }, true);
+      })();
+      // quanti punti disegnare per ogni punto della pagina
+      function densita() {
+        var punti = Math.max(1, window.innerWidth * window.innerHeight), tetto = telefono ? 1.1e6 : integrata ? 1.7e6 : 4.2e6;
+        return Math.min(window.devicePixelRatio || 1, telefono ? 1.25 : 1.5, Math.max(0.6, Math.sqrt(tetto / punti))) * quota3d;
+      }
       createUnityInstance(document.querySelector("#unity-canvas"), {
         arguments: [],
         dataUrl: "Build/{{{ DATA_FILENAME }}}",
@@ -185,12 +202,12 @@
         companyName: "{{{ JSON.stringify(COMPANY_NAME).slice(1, -1) }}}",
         productName: "{{{ JSON.stringify(PRODUCT_NAME).slice(1, -1) }}}",
         productVersion: "{{{ JSON.stringify(PRODUCT_VERSION).slice(1, -1) }}}",
-        devicePixelRatio: telefono ? 1 : Math.min(window.devicePixelRatio || 1, 1.5),   // meno pixel da disegnare: più fluido su telefono
+        devicePixelRatio: densita(),
       }, function (p) {
         avanz.style.width = (p * 100) + "%";
         titolo.textContent = p < 0.9 ? "Salita in corso… " + Math.round(p * 100 / 0.9) + "%" : "Preparo la montagna…";
       })
-      .then(function (inst) { window.esploraUnity = inst; document.getElementById("caricamento").style.display = "none"; })
+      .then(function (inst) { window.esploraUnity = inst; avanz.style.width = "100%"; inst.Module.devicePixelRatio = densita(); if (integrata) inst.SendMessage("Esplora", "Comando", "integrata"); if (window.esploraRiquadro) window.esploraRiquadro(true); })
       .catch(function (m) {
         titolo.textContent = "Non riesco ad aprire il 3D su questo dispositivo.";
         dettaglio.textContent = "Serve un browser con WebGL. Puoi continuare con la lettura: " + m;
@@ -238,12 +255,53 @@
         altezzaTestata(); window.addEventListener("resize", altezzaTestata);
         if (window.ResizeObserver) new ResizeObserver(altezzaTestata).observe(testata);
 
+        // quanto schermo copre la scheda: il soggetto si sposta al centro dello spazio libero
+        var riquadro = "", pronta = false, coperta = $("caricamento");
+        window.esploraRiquadro = function (forza) {
+          if (!window.esploraUnity) return;
+          var x = 0, y = 0;
+          if (!pann.hidden) { var b = pann.getBoundingClientRect(); if (stretto()) y = Math.max(0, window.innerHeight - b.top - testata.offsetHeight) / window.innerHeight; else x = (window.innerWidth - b.left) / window.innerWidth; }
+          var v = x.toFixed(3) + "," + y.toFixed(3);
+          if (v !== riquadro || forza) { riquadro = v; window.esploraUnity.SendMessage("Esplora", "Riquadro", v); }
+        };
+        window.addEventListener("resize", function () { window.esploraRiquadro(); });
+        if (window.ResizeObserver) new ResizeObserver(function () { window.esploraRiquadro(); }).observe(pann);
+
+        // i nomi dei luoghi: Unity dice dove stanno (in millesimi di schermo) e quanto si vedono
+        var nomi = {}, scritte = {}, foglio = $("etichette");
+        fetch("../data/luoghi-purgatorio.json").then(function (r) { return r.json(); }).then(function (d) { d.luoghi.forEach(function (l) { nomi[l.id] = l.nome; }); }).catch(function () {});
+        window.esploraEtichette = function (json) {
+          var d; try { d = JSON.parse(json); } catch (e) { return; }
+          var W = foglio.clientWidth / 1000, H = foglio.clientHeight / 1000, vive = {};
+          d.e.forEach(function (q) {
+            if (!nomi[q.i]) return;
+            var e = scritte[q.i];
+            if (!e) { e = scritte[q.i] = document.createElement("span"); e.textContent = nomi[q.i]; foglio.appendChild(e); }
+            // vicino al bordo destro il nome passa a sinistra del segno (con un po' di gioco, perché non salti avanti e indietro)
+            if (!e.largo || e.dataset.scelto !== String(q.s)) { e.dataset.scelto = q.s; e.largo = e.offsetWidth; }
+            var x = q.x * W, fine = x + e.largo + (e.girato ? 24 : 6); e.girato = fine > foglio.clientWidth && x - e.largo - 12 > 0;
+            e.style.transform = "translate(" + (e.girato ? x - e.largo - 12 : x).toFixed(1) + "px," + (q.y * H).toFixed(1) + "px) translateY(-50%)";
+            e.style.opacity = q.v; vive[q.i] = true;
+          });
+          for (var i in scritte) if (!vive[i] && scritte[i].style.opacity !== "0") scritte[i].style.opacity = 0;
+          var si = d.p ? "1" : "0"; if ($("iscrizione3d").dataset.si !== si) { $("iscrizione3d").dataset.si = si; foglio.style.opacity = d.p ? 0 : 1; }
+        };
+        // sui dispositivi lenti Unity chiede di disegnare meno punti
+        window.esploraRisoluzione = function (quanto) { quota3d = quanto; ridisegna(); };
+        function ridisegna() { var u = window.esploraUnity; if (u && u.Module) u.Module.devicePixelRatio = densita(); }
+        window.addEventListener("resize", ridisegna);
+
         function testo(id, v) { var e = $(id); if (e.textContent !== v) e.textContent = v; }
         function mostra(id, si) { $(id).hidden = !si; }
 
         window.esploraUi = function (json) {
           var s; try { s = JSON.parse(json); } catch (e) { return; }
           inViaggio = s.viaggio;
+          if (!pronta) {   // la copertina resta finché il monte non è costruito
+            if (s.haPercorso) { pronta = true; coperta.style.opacity = 0; setTimeout(function () { coperta.style.display = "none"; }, 1000); }
+            else if (/^Errore/.test(s.stato)) { titolo.textContent = "Non riesco a costruire il monte."; dettaglio.textContent = s.stato; }
+            else if (s.stato) titolo.textContent = s.stato;
+          }
 
           mostra("stato3d", !!s.stato); testo("stato3d", s.stato);
           mostra("b-viaggio", s.haPercorso);
@@ -254,7 +312,8 @@
           $("b-suono").setAttribute("aria-pressed", String(s.suono));
           mostra("tappa3d", s.viaggio && s.tappa > 0); testo("tappa3d", "Tappa " + s.tappa + " di " + s.totale);
 
-          mostra("pannello3d", s.haLuogo);
+          mostra("invito3d", s.haPercorso && s.chiuso && !s.haLuogo && !s.viaggio);
+          mostra("pannello3d", s.haLuogo); window.esploraRiquadro();
           if (!s.haLuogo) { ultimoLuogo = ""; aperta = false; return; }
           if (s.nome !== ultimoLuogo) { ultimoLuogo = s.nome; aperta = false; pann.scrollTop = 0; }
           compatta();

@@ -21,7 +21,7 @@ public static class PreparaFigure
         {
             string nome = Path.GetFileName(cartella);
             string fbx = $"{cartella}/{nome}.fbx";
-            if (!File.Exists(fbx)) continue;
+            if (!File.Exists(fbx) || !AssetDatabase.IsValidFolder(cartella + "/textures")) continue;   // le figure in /Anime hanno solo i colori dei vertici
 
             // materiali: uno per texture
             string cartellaMat = cartella + "/Materiali";

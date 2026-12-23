@@ -1,96 +1,66 @@
 #if UNITY_WEBGL && !UNITY_EDITOR
-#define UI_HTML   // nel browser barra e pannello sono HTML (esplora/index.html), nello stile del sito; nell'editor resta l'IMGUI
+#define UI_HTML   // nel browser barra, pannello ed etichette sono HTML (esplora/index.html), nello stile del sito; nell'editor resta l'IMGUI
 #endif
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
+using System.Text;
 using UnityEngine;
 using UnityEngine.Networking;
 
-// Costruisce la voragine dell'Inferno dai file di /data e gestisce atmosfera, interfaccia e viaggio.
-// Nessun dato sta nel codice: luoghi, scene e tavole si leggono da data/luoghi.json e data/inferno/canto-NN.json.
+// L'Inferno in 3D: mette insieme la voragine (Voragine.cs), le scene dei cerchi (Gironi.cs), la superficie (Superficie.cs), l'aria e la luce
+// (Atmosfera.cs, Meteore.cs, PostEffetti.cs) e gestisce viaggio, inquadrature, suono e interfaccia.
+// I testi non stanno nel codice: luoghi, scene e tavole si leggono da data/luoghi.json e data/inferno/canto-NN.json.
 public class Esplora : MonoBehaviour
 {
-    const float R = 60f;    // raggio del bordo della voragine (unità)
-    const float H = 80f;    // profondità totale fino a Lucifero
-    const int SEGMENTI = 96;
     const int NUM_CANTI = 34;
     const int MAX_TEXTURE = 8;
     const string SITO = "https://smnbrn.github.io/CommediaIllustrata/";
 
-    class Segnaposto { public Luogo luogo; public Vector3 pos; public Material mat; public GameObject go; public Color colore; public Vector3 pm; }
+    class Segnaposto { public Luogo luogo; public Vector3 terra, pos; public Material mat; public GameObject go; public Color colore; public float dist, visto; public bool coperto; public Rect etichetta; }
 
-    // Atmosfera di ogni cerchio (indice = numero del cerchio, 0 = Antinferno)
-    struct Tema
+    // un'inquadratura: yaw rispetto allo sguardo verso la parete (0 = la camera sta dalla parte del vuoto; -90 = guarda avanti lungo il cammino), quanto verso la figura del luogo
+    struct Scatto { public float yaw, pitch, dist, alto, figura; }
+    static Scatto Sc(float yaw, float pitch, float dist, float alto = 1.1f, float figura = 0f) { return new Scatto { yaw = yaw, pitch = pitch, dist = dist, alto = alto, figura = figura }; }
+    static readonly Dictionary<string, Scatto> SCATTI = new Dictionary<string, Scatto>
     {
-        public Color muro, particella;
-        public float dim, vel, rate, vortice, rumore;
-        public bool cade;
-        public Tema(Color muro, Color particella, float dim, float vel, float rate, bool cade, float vortice = 0f, float rumore = 0.3f)
-        { this.muro = muro; this.particella = particella; this.dim = dim; this.vel = vel; this.rate = rate; this.cade = cade; this.vortice = vortice; this.rumore = rumore; }
-    }
-
-    static readonly Tema[] TEMI =
-    {
-        /* 0 Antinferno  */ new Tema(new Color(0.42f,0.38f,0.30f), new Color(0.9f,0.85f,0.35f,0.9f), 0.35f, 2.5f, 90, false, 0f, 3f),
-        /* 1 Limbo       */ new Tema(new Color(0.52f,0.58f,0.70f), new Color(0.8f,0.88f,1.0f,0.55f), 0.7f, 1.0f, 25, false, 0f, 0.4f),
-        /* 2 Lussuriosi  */ new Tema(new Color(0.46f,0.28f,0.56f), new Color(0.95f,0.55f,0.95f,0.8f), 0.6f, 3.0f, 120, false, 1.6f, 1.2f),
-        /* 3 Golosi      */ new Tema(new Color(0.34f,0.38f,0.20f), new Color(0.6f,0.75f,0.9f,0.8f), 0.3f, 14f, 260, true, 0f, 0.05f),
-        /* 4 Avari       */ new Tema(new Color(0.62f,0.50f,0.24f), new Color(1f,0.85f,0.4f,0.7f), 0.5f, 1.6f, 70, false, 0.4f, 0.5f),
-        /* 5 Iracondi    */ new Tema(new Color(0.20f,0.32f,0.32f), new Color(0.35f,0.6f,0.5f,0.30f), 3.0f, 1.0f, 18, false, 0.2f, 0.6f),
-        /* 6 Eretici     */ new Tema(new Color(0.88f,0.40f,0.10f), new Color(1f,0.55f,0.15f,0.95f), 0.4f, 4.5f, 150, false, 0f, 1.5f),
-        /* 7 Violenti    */ new Tema(new Color(0.68f,0.10f,0.10f), new Color(1f,0.45f,0.1f,0.9f), 0.5f, 6f, 160, true, 0f, 0.5f),
-        /* 8 Malebolge   */ new Tema(new Color(0.46f,0.36f,0.10f), new Color(0.85f,0.95f,0.3f,0.8f), 0.4f, 3.5f, 130, false, 0f, 1.6f),
-        /* 9 Cocito      */ new Tema(new Color(0.62f,0.80f,0.96f), new Color(0.95f,0.98f,1f,0.9f), 0.35f, 2.2f, 200, true, 0f, 0.6f),
+        { "selva-oscura", Sc(-60f, 9f, 9f, 1.8f) }, { "colle", Sc(0f, 7f, 14f, 4f) }, { "porta-inferno", Sc(-24f, 5f, 13f, 3.4f) },
+        { "vestibolo", Sc(-76f, 13f, 9f, 1.0f) }, { "acheronte", Sc(40f, 14f, 10f, 1.0f) }, { "cerchio-1", Sc(-58f, 17f, 12f, 1.5f) }, { "nobile-castello", Sc(-8f, 17f, 12.5f, 1.4f, 0.75f) },
+        { "cerchio-2", Sc(-48f, 9f, 9f, 1.9f, 0.45f) }, { "cerchio-3", Sc(-20f, 15f, 8.5f, 1.0f, 0.6f) }, { "cerchio-4", Sc(-4f, 13f, 8.2f, 1.2f, 0.3f) }, { "cerchio-5", Sc(-62f, 15f, 9.5f, 1.3f) },
+        { "citta-di-dite", Sc(126f, 13f, 9f, 1.8f, 0.45f) }, { "cerchio-6", Sc(-26f, 17f, 7.2f, 0.9f, 0.5f) }, { "cerchio-7", Sc(58f, 27f, 10f, 0.8f) }, { "girone-7-1", Sc(-58f, 19f, 9f, 0.7f) },
+        { "girone-7-2", Sc(-46f, 17f, 7.5f, 1.2f) }, { "girone-7-3", Sc(-52f, 20f, 9.5f, 0.9f) }, { "burrato", Sc(-97f, 18f, 9.5f, 0.6f, 0.4f) }, { "cerchio-8", Sc(26f, 13f, 10.5f, 1.7f) },
+        { "bolgia-10", Sc(-104f, 24f, 7.4f, 0.8f) }, { "pozzo-giganti", Sc(98f, 1f, 13f, 5.0f, 0.30f) }, { "cerchio-9", Sc(55f, 9f, 9.5f, 1.9f) }, { "caina", Sc(-20f, 15f, 7.2f, 0.7f) }, { "antenora", Sc(-62f, 19f, 6.5f, 0.5f) }, { "tolomea", Sc(-70f, 24f, 6.5f, 0.3f) },
+        { "giudecca", Sc(-95f, 30f, 6.5f, 0.2f) }, { "lucifero", Sc(180f, -7f, 13f, 2.0f, 0.62f) }, { "natural-burella", Sc(156f, 5f, 8.6f, 3.0f, 0.15f) }
     };
+    static readonly Scatto DI_BOLGIA = Sc(-52f, 31f, 6.6f, 0.1f), DI_CASO = Sc(-40f, 17f, 9.5f);
 
-    struct Banda { public float profondita, raggio; public int cerchio; }
-
-    CameraOrbita cam;
-    Shader shader, shaderParticelle;
-    Material matParticelle, matScia;
-    readonly List<Banda> bande = new List<Banda>();
-    readonly List<Segnaposto> segnaposti = new List<Segnaposto>();
+    CameraOrbita cam; Camera occhio; Atmosfera aria; PostEffetti effetti;
+    readonly Cammino via = new Cammino(); Gironi gironi; Superficie superficie; Meteore meteore; Material matSentiero;
+    readonly List<Segnaposto> segnaposti = new List<Segnaposto>(); List<Segnaposto> perOrdine = new List<Segnaposto>();
     readonly Dictionary<string, List<RiferimentoScena>> scenePerLuogo = new Dictionary<string, List<RiferimentoScena>>();
-    Segnaposto selezionato, precedente, lucifero;
-    string stato = "Carico i dati…";
+    Segnaposto selezionato, precedente; string stato = "Carico i dati…"; bool pronto, leggero;
 
-    // viaggio di Dante lungo il percorso
-    readonly List<Vector3> percorso = new List<Vector3>();
-    readonly List<float> lunghezze = new List<float>();
-    List<Segnaposto> perOrdine = new List<Segnaposto>();
-    Transform dante;
-    float distPercorsa;
-    Transform portaModello;        // la caverna: resta sempre visibile
-    // suono d'ambiente (Resources/Audio, due voci per la dissolvenza incrociata): parte al primo tocco, il tasto lo spegne
+    // i due poeti
+    Transform dante, virgilio; float distPercorsa; Segnaposto lume;
+    // la porta e il coperchio
+    float iscrizioneFino; bool coperchioAperto, eraAperto, eraOltre; float coperchioT; int idxPorta = -1;
+    bool vistaIntera = true, giraPiano = true;
+    // viaggio
+    bool inViaggio; int prossimo = 1; float sosta, tempoSosta;
+    const float VELOCITA = 5.4f, SECONDI_PER_SCENA = 4.5f;
+    // suono d'ambiente (StreamingAssets/Audio, due voci per la dissolvenza incrociata): parte al primo tocco, il tasto lo spegne
     AudioSource[] voci; AudioClip[] tracce; bool[] tracceInCaricamento; bool suonoAvviato, suonoAcceso = true; int vocePrincipale, tracciaCorrente = -1;
     static readonly string[] NOMI_TRACCE = { "The_Surreal_Truth", "Infestation_in_the_Control_Room", "Final_Captains_Log", "Cage_of_the_Cryptid", "The_Depths_of_Hell" };
     static readonly int[] TRACCIA_PER_CERCHIO = { 0, 0, 1, 1, 2, 2, 3, 3, 3, 4 };
-    // nebbia che cambia colore con la profondità, solo dentro la voragine
-    Color coloreNebbia = new Color(0.05f, 0.04f, 0.05f); Color sfondoIniziale;
-    // viaggio guidato: figure per luogo, pannello ripiegabile
-    readonly Dictionary<string, GameObject> figurePerLuogo = new Dictionary<string, GameObject>();
-    bool pannelloAperto; Segnaposto selezionatoPannello; bool eraAperto;
-    Vector3 posBraci; bool haBraci;
-    Transform coperchio;           // tappo della voragine, sparisce quando si apre la porta dell'Inferno
-    float iscrizioneFino;          // l'iscrizione sulla porta compare per 2 secondi dopo un clic sul modello
-    bool coperchioAperto, eraOltre; float coperchioT;   // 0 = chiuso, 1 = aperto
-    int idxLucifero = -1, idxBurella = -1;   // segmenti del percorso che aggirano la statua di Lucifero
-    int idxPorta = -1;             // indice della porta dell'Inferno nel percorso: fin lì il tratto è dritto
-    bool inViaggio;
-    int prossimo = 1;          // prossimo luogo da raggiungere (indice in perOrdine)
-    float sosta;               // secondi ancora da trascorrere nel luogo corrente
-    const float VELOCITA = 16f;
-    const float SECONDI_PER_SCENA = 4.5f;
-
     // tavole
     readonly Dictionary<string, Texture2D> texture = new Dictionary<string, Texture2D>();
     readonly Queue<string> ordineTexture = new Queue<string>();
     readonly HashSet<string> inCaricamento = new HashSet<string>();
     readonly HashSet<string> fallite = new HashSet<string>();
-    int idxScena;
-    float tCiclo;
+    int idxScena; float tCiclo;
+    bool pannelloAperto; Segnaposto selezionatoPannello;
 
     // ---------- indirizzi ----------
 
@@ -127,44 +97,38 @@ public class Esplora : MonoBehaviour
 
     void Awake()
     {
-        shader = Resources.Load<Shader>("ColoreVertici");
-        shaderParticelle = Resources.Load<Shader>("Particelle");
-        var c = Camera.main;
-        if (c == null) { var g = new GameObject("Main Camera"); g.tag = "MainCamera"; c = g.AddComponent<Camera>(); }
-        c.clearFlags = CameraClearFlags.SolidColor;
-        c.backgroundColor = new Color(0.035f, 0.025f, 0.04f);
-        c.farClipPlane = 1000f;
-        if (c.GetComponent<AudioListener>() == null) c.gameObject.AddComponent<AudioListener>();
-        sfondoIniziale = c.backgroundColor;
-        cam = c.GetComponent<CameraOrbita>();
-        if (cam == null) cam = c.gameObject.AddComponent<CameraOrbita>();
-        cam.bersaglio = new Vector3(0, -H * 0.45f, 0);
-        cam.distanza = 190f; cam.yaw = 30f; cam.pitch = 55f;
+        leggero = Application.isMobilePlatform;
+        occhio = Camera.main;
+        if (occhio == null) { var g = new GameObject("Main Camera") { tag = "MainCamera" }; occhio = g.AddComponent<Camera>(); }
+        occhio.clearFlags = CameraClearFlags.SolidColor; occhio.backgroundColor = new Color(0.035f, 0.040f, 0.065f);
+        occhio.nearClipPlane = 0.12f; occhio.farClipPlane = 1700f; occhio.fieldOfView = 52f; occhio.allowHDR = true; occhio.allowMSAA = true;
+        QualitySettings.shadows = ShadowQuality.Disable; RenderSettings.fog = false;
+        if (occhio.GetComponent<AudioListener>() == null) occhio.gameObject.AddComponent<AudioListener>();
+        cam = occhio.GetComponent<CameraOrbita>(); if (cam == null) cam = occhio.gameObject.AddComponent<CameraOrbita>();
+        cam.distMin = 2.2f; cam.distMax = 340f; cam.raggioMax = 165f; cam.yMin = -111f; cam.yMax = 40f; cam.altoMin = -35f; cam.morbidezza = 1.5f;
+        VistaIntera(); cam.yaw = cam.yawTarget; cam.Subito();
+        effetti = occhio.GetComponent<PostEffetti>(); if (effetti == null) effetti = occhio.gameObject.AddComponent<PostEffetti>(); Gradino(leggero ? 2 : 0); attesa = 3f;
     }
 
     IEnumerator Start()
     {
-        string baseUrl = RadiceSito() + "data/";
-        FileLuoghi fl = null;
+        string baseUrl = RadiceSito() + "data/"; FileLuoghi fl = null;
         using (var rq = UnityWebRequest.Get(baseUrl + "luoghi.json"))
         {
             yield return rq.SendWebRequest();
             if (rq.result != UnityWebRequest.Result.Success) { stato = "Errore: luoghi.json non si carica (" + rq.error + ")"; yield break; }
             fl = JsonUtility.FromJson<FileLuoghi>(rq.downloadHandler.text);
         }
-
-        Costruisci(fl.luoghi);
+        yield return StartCoroutine(Costruisci(fl.luoghi));
         stato = "";
 
         // le scene dei canti: servono per sapere cosa accade in ogni luogo
         for (int n = 1; n <= NUM_CANTI; n++)
-        {
             using (var rq = UnityWebRequest.Get($"{baseUrl}inferno/canto-{n:00}.json"))
             {
                 yield return rq.SendWebRequest();
                 if (rq.result != UnityWebRequest.Result.Success) continue;
-                var fc = JsonUtility.FromJson<FileCanto>(rq.downloadHandler.text);
-                if (fc == null || fc.scene == null) continue;
+                var fc = JsonUtility.FromJson<FileCanto>(rq.downloadHandler.text); if (fc == null || fc.scene == null) continue;
                 foreach (var s in fc.scene)
                 {
                     if (string.IsNullOrEmpty(s.luogo_id)) continue;
@@ -172,707 +136,318 @@ public class Esplora : MonoBehaviour
                     lista.Add(new RiferimentoScena { canto = n, scena = s });
                 }
             }
+    }
+
+    IEnumerator Costruisci(Luogo[] luoghi)
+    {
+        stato = "Scavo la voragine…"; yield return null;
+        Voragine.Prepara(); LuciFisse.Svuota(); Livelli.Svuota(); Livelli.vista = leggero ? 0.65f : 1f; aria = Atmosfera.Crea(gameObject, occhio); var roccia = Voragine.MaterialeRoccia();
+        via.Traccia(Superficie.SELVA, Superficie.COLLE, Superficie.PuntoPorta);
+        gironi = new Gironi(transform, via, roccia, leggero); superficie = new Superficie(transform, roccia, leggero);
+        superficie.Sguardi = () =>
+        {   // dalla selva alla porta la camera resta sgombra di alberi
+            var l = new List<KeyValuePair<Vector3, Vector3>>(); foreach (var id in new[] { "selva-oscura", "colle", "porta-inferno" })
+            {
+                var x = SCATTI[id]; float d = via.tappe[id]; var a = via.A(d); var h = id == "porta-inferno" ? superficie.CentroPorta - a : id == "colle" ? superficie.CentroColle - a : via.Direzione(d + 1f); h.y = 0f;
+                l.Add(new KeyValuePair<Vector3, Vector3>(a, a - Quaternion.Euler(0f, Statue.Verso(h) + x.yaw, 0f) * Vector3.forward * (x.dist * 1.5f)));
+            }
+            return l;
+        };
+        gironi.Disponi(); superficie.Disponi(via); yield return null;
+        foreach (var passi in new[] { superficie.Costruisci(), Voragine.Costruisci(transform, roccia, leggero), gironi.Costruisci() })
+            while (passi.MoveNext()) { stato = passi.Current; yield return null; }
+        aria.volta = transform.Find("Superficie/Volta"); meteore = new Meteore(transform, leggero); meteore.Braci(superficie.Bocca);
+
+        // segnaposti e ordine di discesa
+        var quadro = Quadretto(); var sh = Resources.Load<Shader>("Inferno/Segno");
+        foreach (var l in luoghi)
+        {
+            if (!via.tappe.TryGetValue(l.id, out float d)) { Debug.LogWarning("[Esplora] Luogo senza posto nel cammino: " + l.id); continue; }
+            var s = new Segnaposto { luogo = l, dist = d, terra = via.A(d), colore = ColoreMarcatore(l), mat = new Material(sh) };
+            s.pos = s.terra + Vector3.up * (l.id.StartsWith("bolgia") ? 1.7f : l.ordine <= 3 ? 4f : 2.1f);
+            s.mat.SetColor("_Colore", s.colore); s.mat.SetFloat("_Lato", l.tipo == "zona" ? 0.7f : 1f); s.go = Oggetto(l.id, quadro, s.mat); s.go.transform.position = s.pos; segnaposti.Add(s);
         }
+        perOrdine = new List<Segnaposto>(segnaposti); perOrdine.Sort((a, b) => a.luogo.ordine.CompareTo(b.luogo.ordine));
+        idxPorta = perOrdine.FindIndex(x => x.luogo.id == "porta-inferno");
+
+        CreaSentiero();
+        dante = Statue.Sola("Dante", transform, 1f, new Color(0.80f, 0.70f, 0.68f), 0f, 0.7f).transform; virgilio = Statue.Sola("Virgilio", transform, 1.04f, new Color(0.74f, 0.73f, 0.72f), 0f, 0.7f).transform;
+        lume = new Segnaposto { mat = new Material(sh), colore = new Color(1f, 0.78f, 0.42f) }; lume.mat.SetColor("_Colore", lume.colore); lume.mat.SetFloat("_Scelto", 1f); lume.mat.SetFloat("_Lato", 0.8f); lume.go = Oggetto("Lume di Dante", quadro, lume.mat);
+
+        cam.Ostacolo = p => p.y < 30f && (p.y < Voragine.Quota(p) + 0.45f || (superficie.Apertura < 0.5f && Mathf.Abs(p.y) < 0.9f && SuCoperchio(p)));
+        cam.Tratto = Tratto;
+        pronto = true; VistaIntera();
     }
 
-    // ---------- geometria e colori ----------
-
-    static Vector3 Posizione(Coordinate c)
+    static Mesh Quadretto()
     {
-        float a = c.angolo * Mathf.Deg2Rad;
-        return new Vector3(Mathf.Cos(a) * c.raggio * R, -c.profondita * H, Mathf.Sin(a) * c.raggio * R);
+        var m = new Mesh { name = "Quadro", vertices = new[] { Vector3.zero, Vector3.zero, Vector3.zero, Vector3.zero }, uv = new[] { new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1) }, triangles = new[] { 0, 2, 1, 0, 3, 2 } };
+        m.bounds = new Bounds(Vector3.zero, Vector3.one * 6f); return m;
     }
-
-    int IndiceBanda(float t)
-    {
-        int idx = -1;
-        for (int i = 0; i < bande.Count; i++) if (bande[i].profondita <= t + 0.0001f) idx = i;
-        return idx;
-    }
-
-    Color ColoreProfondita(float t, bool parete)
-    {
-        int i = IndiceBanda(t);
-        Color c = i < 0 ? new Color(0.22f, 0.27f, 0.18f) : TEMI[Mathf.Clamp(bande[i].cerchio, 0, 9)].muro;
-        c *= 1f - 0.35f * t;
-        c.a = 1f;
-        if (parete) { c *= 0.62f; c.a = 1f; }
-        return c;
-    }
+    GameObject Oggetto(string nome, Mesh m, Material mat)
+    { var go = new GameObject(nome); go.transform.SetParent(transform, false); go.AddComponent<MeshFilter>().sharedMesh = m; var r = go.AddComponent<MeshRenderer>(); r.sharedMaterial = mat; Statue.Pulito(r); return go; }
 
     static Color ColoreMarcatore(Luogo l)
     {
         switch (l.tipo)
         {
-            case "cerchio": return new Color(1f, 0.85f, 0.35f);
-            case "zona": return new Color(1f, 0.6f, 0.3f);
-            case "soglia": return new Color(0.95f, 0.95f, 0.95f);
-            case "fiume": return new Color(0.4f, 0.7f, 1f);
-            default: return new Color(0.6f, 0.9f, 0.5f);
+            case "cerchio": return new Color(1f, 0.80f, 0.38f);
+            case "zona": return new Color(1f, 0.58f, 0.32f);
+            case "soglia": return new Color(0.95f, 0.92f, 0.86f);
+            case "fiume": return new Color(0.50f, 0.74f, 1f);
+            default: return new Color(0.70f, 0.90f, 0.62f);
         }
     }
 
-    Material NuovoMateriale(Color c)
+    // il filo di luce del cammino
+    void CreaSentiero()
     {
-        var m = new Material(shader);
-        m.SetColor("_Color", c);
-        return m;
+        var v = new List<Vector3>(); var n = new List<Vector3>(); var u = new List<Vector2>(); var t = new List<int>(); float passo = leggero ? 0.9f : 0.5f;
+        for (float d = 0f; d < via.Lunghezza; d += passo)
+        {
+            var p = via.A(d); var dir = via.Direzione(d); var lato = Vector3.Cross(Vector3.up, new Vector3(dir.x, 0, dir.z)).normalized; if (lato.sqrMagnitude < 0.1f) lato = Vector3.right; int k = v.Count;
+            v.Add(p + Vector3.up * 0.05f); v.Add(p + Vector3.up * 0.05f); n.Add(lato); n.Add(lato); u.Add(new Vector2(d, -1f)); u.Add(new Vector2(d, 1f)); if (k > 0) if (Mathf.Abs(dir.y) < 0.72f) t.AddRange(new[] { k - 2, k - 1, k, k - 1, k + 1, k });
+        }
+        var m = new Mesh { name = "Sentiero" }; m.SetVertices(v); m.SetNormals(n); m.SetUVs(0, u); m.SetTriangles(t, 0); m.RecalculateBounds();
+        matSentiero = new Material(Resources.Load<Shader>("Inferno/Sentiero")); Oggetto("Sentiero", m, matSentiero);
     }
 
-    void Costruisci(Luogo[] luoghi)
+    // ---------- camera ----------
+
+    static bool SuCoperchio(Vector3 p) { return p.x * p.x + p.z * p.z < (Voragine.R + 2f) * (Voragine.R + 2f); }
+
+    bool Solido(Vector3 p)
     {
-        // bande: un cerchio (e l'Antinferno) dal suo livello fino al successivo
-        bande.Clear();
-        foreach (var l in luoghi)
-        {
-            if (!string.IsNullOrEmpty(l.zona_di)) continue;
-            bool cerchio = l.tipo == "cerchio" || (l.tipo == "regione" && l.cerchio == 0 && l.coordinate.profondita > 0f);
-            if (!cerchio) continue;
-            bande.Add(new Banda { profondita = l.coordinate.profondita, raggio = l.coordinate.raggio, cerchio = l.cerchio });
-        }
-        bande.Sort((a, b) => a.profondita.CompareTo(b.profondita));
-
-        // profilo della voragine: i luoghi "contenitori" dentro il bordo, dal più alto al più basso
-        var prof = new List<Vector2>(); // (raggio, profondità)
-        foreach (var l in luoghi)
-        {
-            if (!string.IsNullOrEmpty(l.zona_di)) continue;
-            if (l.coordinate.raggio > 1f || l.coordinate.profondita <= 0f) continue;
-            prof.Add(new Vector2(l.coordinate.raggio, l.coordinate.profondita));
-        }
-        prof.Sort((a, b) => a.y.CompareTo(b.y));
-        var punti = new List<Vector2> { new Vector2(1.6f, 0f), new Vector2(1.0f, 0f) }; // terreno + bordo
-        foreach (var p in prof)
-        {
-            Vector2 prec = punti[punti.Count - 1];
-            if (p.y - prec.y < 0.001f) continue;
-            punti.Add(new Vector2(prec.x, p.y));   // parete verticale
-            punti.Add(new Vector2(p.x, p.y));      // cornice
-        }
-        { Vector2 prec = punti[punti.Count - 1]; punti.Add(new Vector2(prec.x, 1f)); punti.Add(new Vector2(0f, 1f)); }
-
-        // spazio libero per la camera: raggio massimo percorribile a una certa quota (pareti della voragine)
-        {
-            var muri = new List<Vector3>();   // (profondita da, profondita a, raggio) in unita
-            for (int i = 1; i < punti.Count - 1; i++)
-                if (Mathf.Approximately(punti[i].x, punti[i + 1].x) && punti[i + 1].y > punti[i].y)
-                    muri.Add(new Vector3(punti[i].y * H, punti[i + 1].y * H, punti[i].x * R));
-            cam.LiberoRaggio = quota =>
-            {
-                float d = Mathf.Max(0f, -quota);
-                if (d > H) return -1f;
-                for (int i = 0; i < muri.Count; i++)
-                    if (d >= muri[i].x && d <= muri[i].y) return muri[i].z;
-                return muri.Count > 0 ? muri[muri.Count - 1].z : 0f;
-            };
-        }
-
-        var vert = new List<Vector3>(); var col = new List<Color>(); var tri = new List<int>();
-        var uvT = new List<Vector2>(); var stT = new List<Vector4>();   // coordinate della texture del terreno e stile del cerchio
-        float lato = TexturaTerreno.Lato;
-        for (int i = 0; i < punti.Count - 1; i++)
-        {
-            Vector2 a = punti[i], b = punti[i + 1];
-            bool parete = Mathf.Approximately(a.x, b.x);
-            Color ca = ColoreProfondita(a.y, parete), cb = ColoreProfondita(b.y, parete);
-            if (i == 0) { ca = cb = ColoreProfondita(0, false); }
-            int ibT = IndiceBanda(a.y);
-            Vector4 stile = TexturaTerreno.Stile(ibT >= 0 ? bande[ibT].cerchio : 0);
-            if (parete) stile.w *= 0.7f;
-            int ripetizioni = Mathf.Max(1, Mathf.RoundToInt(Mathf.PI * 2f * a.x * R / lato));   // intero: la parete si chiude senza cucitura
-            for (int s = 0; s < SEGMENTI; s++)
-            {
-                float t0 = s / (float)SEGMENTI * Mathf.PI * 2f, t1 = (s + 1) / (float)SEGMENTI * Mathf.PI * 2f;
-                float v = (s % 2 == 0) ? 1f : 0.93f; // lieve variazione per rendere visibili i settori
-                int k = vert.Count;
-                vert.Add(new Vector3(Mathf.Cos(t0) * a.x * R, -a.y * H, Mathf.Sin(t0) * a.x * R));
-                vert.Add(new Vector3(Mathf.Cos(t1) * a.x * R, -a.y * H, Mathf.Sin(t1) * a.x * R));
-                vert.Add(new Vector3(Mathf.Cos(t1) * b.x * R, -b.y * H, Mathf.Sin(t1) * b.x * R));
-                vert.Add(new Vector3(Mathf.Cos(t0) * b.x * R, -b.y * H, Mathf.Sin(t0) * b.x * R));
-                Color c1 = ca * v, c2 = cb * v; c1.a = 1f; c2.a = 1f;
-                col.Add(c1); col.Add(c1); col.Add(c2); col.Add(c2);
-                for (int q = 0; q < 4; q++)
-                {
-                    var p = vert[k + q];
-                    if (parete) uvT.Add(new Vector2((q == 0 || q == 3 ? s : s + 1) / (float)SEGMENTI * ripetizioni, p.y / lato));
-                    else uvT.Add(new Vector2(p.x / lato, p.z / lato));
-                    stT.Add(stile);
-                }
-                tri.AddRange(new[] { k, k + 1, k + 2, k, k + 2, k + 3 });
-            }
-        }
-        var mesh = new Mesh { name = "Voragine", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
-        mesh.SetVertices(vert); mesh.SetColors(col); mesh.SetTriangles(tri, 0);
-        mesh.SetUVs(0, uvT); mesh.SetUVs(1, stT);
-        mesh.RecalculateBounds();
-        var vg = new GameObject("Voragine");
-        vg.transform.SetParent(transform, false);
-        vg.AddComponent<MeshFilter>().sharedMesh = mesh;
-        vg.AddComponent<MeshRenderer>().sharedMaterial = TexturaTerreno.Materiale() ?? NuovoMateriale(Color.white);
-        vg.AddComponent<MeshCollider>().sharedMesh = mesh; // serve a nascondere etichette e luoghi dietro la parete
-
-        // pianura attorno alla voragine, con lo stesso terreno verde della superficie: si perde nel buio in lontananza
-        {
-            float r0 = punti[0].x * R;
-            float[] anelli = { r0, 220f, 520f };
-            Color verde = ColoreProfondita(0f, false); verde.a = 1f;
-            Color buio = new Color(0.035f, 0.025f, 0.04f, 1f);
-            Color[] colAnello = { verde, verde * 0.85f, buio };
-            var gv = new List<Vector3>(); var gc = new List<Color>(); var gt = new List<int>(); var gu = new List<Vector2>(); var gs = new List<Vector4>();
-            Vector4 sG = TexturaTerreno.Stile(0);
-            for (int ring = 0; ring < anelli.Length - 1; ring++)
-                for (int s = 0; s < SEGMENTI; s++)
-                {
-                    float t0 = s / (float)SEGMENTI * Mathf.PI * 2f, t1 = (s + 1) / (float)SEGMENTI * Mathf.PI * 2f;
-                    float v = (s % 2 == 0) ? 1f : 0.93f;
-                    int k = gv.Count;
-                    float ra = anelli[ring], rb = anelli[ring + 1];
-                    gv.Add(new Vector3(Mathf.Cos(t0) * ra, 0f, Mathf.Sin(t0) * ra)); gv.Add(new Vector3(Mathf.Cos(t1) * ra, 0f, Mathf.Sin(t1) * ra));
-                    gv.Add(new Vector3(Mathf.Cos(t1) * rb, 0f, Mathf.Sin(t1) * rb)); gv.Add(new Vector3(Mathf.Cos(t0) * rb, 0f, Mathf.Sin(t0) * rb));
-                    Color ca = colAnello[ring] * v, cb = colAnello[ring + 1] * v; ca.a = 1f; cb.a = 1f;
-                    gc.Add(ca); gc.Add(ca); gc.Add(cb); gc.Add(cb);
-                    for (int q = 0; q < 4; q++) { gu.Add(new Vector2(gv[k + q].x, gv[k + q].z) / lato); gs.Add(sG); }
-                    gt.AddRange(new[] { k, k + 1, k + 2, k, k + 2, k + 3 });
-                }
-            var gm = new Mesh { name = "Pianura", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
-            gm.SetVertices(gv); gm.SetColors(gc); gm.SetTriangles(gt, 0); gm.SetUVs(0, gu); gm.SetUVs(1, gs);
-            gm.RecalculateBounds();
-            var gg = new GameObject("Pianura");
-            gg.transform.SetParent(transform, false);
-            gg.AddComponent<MeshFilter>().sharedMesh = gm;
-            gg.AddComponent<MeshRenderer>().sharedMaterial = TexturaTerreno.Materiale() ?? NuovoMateriale(Color.white);
-            gg.AddComponent<MeshCollider>().sharedMesh = gm;   // come la voragine: nasconde le etichette dietro il terreno
-        }
-
-        // segnaposti
-        foreach (var l in luoghi)
-        {
-            var go = Forme.Crea(l.id, Forme.Sfera());
-            go.name = l.id;
-            go.transform.SetParent(transform, false);
-            Vector3 pos = Posizione(l.coordinate);
-            go.transform.position = pos;
-            go.transform.localScale = Vector3.one * (l.tipo == "zona" ? 1.3f : 2.0f);
-            var col2 = ColoreMarcatore(l);
-            var mat = NuovoMateriale(col2);
-            go.GetComponent<MeshRenderer>().sharedMaterial = mat;
-            var sp = new Segnaposto { luogo = l, pos = pos, pm = pos, mat = mat, go = go, colore = col2 };
-            segnaposti.Add(sp);
-            if (l.id == "lucifero") lucifero = sp;
-        }
-
-        // scenografia: coperchio con la selva, colle e porta dell'Inferno (la porta sposta il suo punto sotto l'arco)
-        // terrazze (ripiani orizzontali) del profilo, per collocare le scene dei cerchi
-        var terrazze = new List<Terrazza>();
-        for (int i = 0; i < punti.Count - 1; i++)
-            if (Mathf.Approximately(punti[i].y, punti[i + 1].y) && punti[i].y > 0f && punti[i].x > punti[i + 1].x)
-            {
-                int ib = IndiceBanda(punti[i].y);
-                terrazze.Add(new Terrazza { y = -punti[i].y * H, rEsterno = punti[i].x * R, rInterno = punti[i + 1].x * R, cerchio = ib >= 0 ? bande[ib].cerchio : 0 });
-            }
-        var sCast = Trova("nobile-castello");
-        Ambienti.Costruisci(transform, terrazze, sCast != null ? sCast.pos : new Vector3(40f, 0f, 30f));
-
-        var sSelva = Trova("selva-oscura"); var sColle = Trova("colle"); var sPorta = Trova("porta-inferno");
-        if (sSelva != null && sColle != null && sPorta != null)
-        {
-            Vector3 pp = sPorta.pos;
-            coperchio = Scenario.Costruisci(transform, NuovoMateriale(Color.white), ColoreProfondita(0f, false), R, sSelva.pos, sColle.pos, ref pp, out portaModello);
-            sPorta.pos = pp; sPorta.pm = pp; sPorta.go.transform.position = pp;
-            posBraci = pp + Vector3.up * 0.4f; haBraci = true;
-            // selva e colle un po' sopra il suolo: il tratto dritto del percorso non deve affondare nel terreno
-            foreach (var sp in new[] { sSelva, sColle }) { sp.pos += Vector3.up * 0.7f; sp.pm = sp.pos; sp.go.transform.position = sp.pos; }
-        }
-        PosizionaFigure();   // prima del percorso: sposta il punto di passaggio accanto alle figure
-        SpostaCocito();
-
-        // percorso di Dante: i luoghi in ordine di discesa
-        perOrdine = new List<Segnaposto>(segnaposti);
-        perOrdine.Sort((a, b) => a.luogo.ordine.CompareTo(b.luogo.ordine));
-        percorso.Clear(); lunghezze.Clear();
-        float tot = 0f;
-        for (int i = 0; i < perOrdine.Count; i++)
-        {
-            if (i > 0) tot += Vector3.Distance(perOrdine[i - 1].pos, perOrdine[i].pos);
-            percorso.Add(perOrdine[i].pos); lunghezze.Add(tot);
-        }
-        idxPorta = perOrdine.FindIndex(x => x.luogo.id == "porta-inferno");
-        idxLucifero = perOrdine.FindIndex(x => x.luogo.id == "lucifero");
-        idxBurella = perOrdine.FindIndex(x => x.luogo.id == "natural-burella");
-        var lr = new GameObject("Percorso").AddComponent<LineRenderer>();
-        lr.transform.SetParent(transform, false);
-        var linea = new List<Vector3>();
-        for (int i = 1; i < percorso.Count; i++)
-        {
-            int passi = i <= idxPorta ? 1 : 14;    // fino alla porta il tratto è dritto, poi segue la parete
-            for (int k = (i == 1 ? 0 : 1); k <= passi; k++) linea.Add(Segmento(i, k / (float)passi));
-        }
-        lr.positionCount = linea.Count; lr.SetPositions(linea.ToArray());
-        lr.widthMultiplier = 0.5f; lr.useWorldSpace = true; lr.numCornerVertices = 4;
-        lr.sharedMaterial = NuovoMateriale(new Color(1f, 0.95f, 0.6f));
-        lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-
-        PreparaMaterialiParticelle();
-        if (haBraci) Braci(posBraci);   // dopo il materiale delle particelle
-
-        // Dante, con la sua scia dorata
-        var d = Forme.Crea("Dante", Forme.Sfera());
-        d.name = "Dante"; d.transform.SetParent(transform, false);
-        d.transform.localScale = Vector3.one * 3.2f;
-        d.GetComponent<MeshRenderer>().sharedMaterial = NuovoMateriale(new Color(1f, 1f, 0.9f));
-        dante = d.transform; dante.position = percorso[0];
-        var scia = d.AddComponent<TrailRenderer>();
-        scia.time = 3f; scia.widthMultiplier = 2.2f; scia.minVertexDistance = 0.3f;
-        scia.sharedMaterial = matScia;
-        var g = new Gradient();
-        g.SetKeys(new[] { new GradientColorKey(new Color(1f, 0.85f, 0.4f), 0f), new GradientColorKey(new Color(1f, 0.4f, 0.1f), 1f) },
-                  new[] { new GradientAlphaKey(0.9f, 0f), new GradientAlphaKey(0f, 1f) });
-        scia.colorGradient = g;
-        scia.widthCurve = new AnimationCurve(new Keyframe(0, 1), new Keyframe(1, 0));
-
-        CreaAtmosfera();
+        if (p.y > 32f) return false;
+        if (superficie.Apertura < 0.5f && !coperchioAperto && Mathf.Abs(p.y) < 0.7f && SuCoperchio(p)) return true;      // mentre si apre non ferma più la camera
+        float q = Voragine.Quota(p.x, p.z); if (p.y < q + 0.28f) return true;
+        float r = Mathf.Sqrt(p.x * p.x + p.z * p.z); if (r < Voragine.R - 1f && Voragine.QuotaLiscia(r + 1.5f) > p.y + 1.2f) return true;      // le rocce sporgono dalle pareti
+        if (!inViaggio && p.y > -56f && p.y < -47.8f && r > 61.2f && r < 63.5f) return true;      // le mura di Dite (in viaggio si passa dalla porta)
+        foreach (var g in gironi.ingombri) if ((p - (Vector3)g).sqrMagnitude < g.w * g.w) return true;
+        if (p.y > -3f && superficie.Dentro(p)) return true;
+        if (p.y > -3f) foreach (var g in superficie.ingombri) if ((p - (Vector3)g).sqrMagnitude < g.w * g.w) return true;
+        return false;
     }
 
-    // ---------- figure: Caronte, Cerbero e Lucifero ----------
-
-    Segnaposto Trova(string id) { return segnaposti.Find(s => s.luogo.id == id); }
-
-    // mette la figura sul luogo, spostata un po' verso l'asse e rivolta verso il centro della voragine
-    void Metti(string idLuogo, GameObject figura, float verso_asse, float scala)
+    // quanto è libera la visuale dal punto guardato verso la camera; se il punto stesso è accanto a una roccia, si parte da dove si libera
+    float Tratto(Vector3 da, Vector3 a)
     {
-        var s = Trova(idLuogo);
-        if (s == null) { Destroy(figura); return; }
-        Vector3 radiale = new Vector3(s.pos.x, 0f, s.pos.z);
-        Vector3 dentro = radiale.sqrMagnitude > 0.01f ? -radiale.normalized : Vector3.forward;
-        figura.transform.SetParent(transform, false);
-        figura.transform.position = s.pos + dentro * verso_asse;
-        figura.transform.rotation = Quaternion.LookRotation(dentro);
-        figura.transform.localScale = Vector3.one * scala;
-        figurePerLuogo[idLuogo] = figura;
-
-        // il segnaposto sale sopra la testa della figura
-        var rs = figura.GetComponentsInChildren<Renderer>();
-        if (rs.Length == 0) return;
-        var b = rs[0].bounds; foreach (var r in rs) b.Encapsulate(r.bounds);
-        // il segnaposto (e il punto del percorso) sale sopra la testa della figura, così non la attraversa
-        s.pos = new Vector3(b.center.x, b.max.y + (s == lucifero ? 3.2f : idLuogo == "acheronte" ? 0.9f : 2.0f), b.center.z);
-        s.pm = s.pos;
-        s.go.transform.position = s.pos;
-    }
-
-    void PosizionaFigure()
-    {
-        Metti("acheronte", Figure.Caronte(), 3.2f, 1.0f);
-        Metti("cerchio-3", Figure.Cerbero(), 2.5f, 1.0f);
-        Metti("lucifero", Figure.Lucifero(), 0f, 1.0f);   // Satana nel ghiaccio di Cocito
-    }
-
-    // ---------- atmosfera: particelle diverse per ogni cerchio ----------
-
-    void PreparaMaterialiParticelle()
-    {
-        var tex = new Texture2D(32, 32, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
-        for (int y = 0; y < 32; y++)
-            for (int x = 0; x < 32; x++)
-            {
-                float dx = (x - 15.5f) / 15.5f, dy = (y - 15.5f) / 15.5f;
-                float a = Mathf.Clamp01(1f - Mathf.Sqrt(dx * dx + dy * dy));
-                tex.SetPixel(x, y, new Color(1, 1, 1, a * a));
-            }
-        tex.Apply();
-        matParticelle = new Material(shaderParticelle) { mainTexture = tex };
-        matScia = new Material(shaderParticelle) { mainTexture = tex };
-    }
-
-    void CreaAtmosfera()
-    {
-        for (int i = 0; i < bande.Count; i++)
+        float l = Vector3.Distance(da, a), d = 0f; if (l < 0.01f) return l; var dir = (a - da) / l; bool libero = false;
+        while (d < l)
         {
-            var b = bande[i];
-            float fine = i + 1 < bande.Count ? bande[i + 1].profondita : 1f;
-            if (fine - b.profondita < 0.02f) continue;
-            int idx = Mathf.Clamp(b.cerchio, 0, 9);
-            CreaParticelle("cerchio " + idx, -b.profondita * H, -fine * H, b.raggio * R * 0.92f, TEMI[idx]);
+            bool s = Solido(da + dir * d); if (!s) libero = true; else if (libero || d > 5f) return Mathf.Max(1.0f, d - 0.45f);
+            d += d < 30f ? 0.4f : d * 0.02f;
         }
+        return l;
     }
 
-    void CreaParticelle(string nome, float yAlto, float yBasso, float raggio, Tema t)
+    // schermi stretti (telefono in verticale): si guarda da più lontano
+    float Allarga() { return Mathf.Clamp(1.25f / Mathf.Max(occhio.aspect, 0.3f), 1f, 1.7f); }
+
+    void VistaIntera()
     {
-        var go = new GameObject("Particelle " + nome);
-        go.transform.SetParent(transform, false);
-        go.transform.position = new Vector3(0, t.cade ? yAlto : yBasso, 0);
-        go.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+        vistaIntera = true; giraPiano = true; cam.automatica = true; bool aperto = superficie != null && coperchioAperto;
+        // chiuso: la porta nella rupe, con la selva attorno; aperto: tutta la voragine dall'alto
+        // su un telefono in verticale si sale di più e si guarda più dall'alto, così l'orlo ci sta tutto
+        float alto = Mathf.InverseLerp(1f, 0.46f, occhio.aspect); cam.distMax = Mathf.Lerp(340f, 480f, alto);
+        cam.bersaglio = aperto ? new Vector3(0, -38f, 0) : Superficie.SuPorta; cam.distTarget = aperto ? 205f * Mathf.Clamp(1.25f / Mathf.Max(occhio.aspect, 0.3f), 1f, 2.3f) : 46f * Allarga(); cam.pitchTarget = aperto ? Mathf.Lerp(47f, 60f, alto) : 7f; cam.yawTarget = aperto ? cam.yaw : YawPorta(); if (cam.distTarget > cam.distMax) cam.distTarget = cam.distMax;
+    }
 
-        var ps = go.AddComponent<ParticleSystem>();
-        ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+    float tempoGiro; float YawPorta() { return Statue.Verso(-Superficie.PuntoPorta) - 14f + 24f * Mathf.Sin(tempoGiro * 0.16f); }
 
-        float altezza = Mathf.Abs(yAlto - yBasso);
-        float vita = Mathf.Max(altezza / t.vel, 0.5f);
+    Scatto ScattoDi(Segnaposto s) { return SCATTI.TryGetValue(s.luogo.id, out var x) ? x : s.luogo.id.StartsWith("bolgia") ? DI_BOLGIA : DI_CASO; }
 
-        var main = ps.main;
-        main.loop = true; main.playOnAwake = false; main.duration = 5f;
-        main.startLifetime = vita;
-        main.startSpeed = 0f;
-        main.startSize = new ParticleSystem.MinMaxCurve(t.dim * 0.6f, t.dim * 1.3f);
-        main.startColor = t.particella;
-        main.simulationSpace = ParticleSystemSimulationSpace.World;
-        main.maxParticles = Mathf.Min(1200, Mathf.CeilToInt(t.rate * vita) + 20);
+    void Inquadra(Segnaposto s, float dondolo, bool prendi = true)
+    {
+        var x = ScattoDi(s); var p = s.terra + Vector3.up * x.alto;
+        if (x.figura > 0f && gironi.figure.TryGetValue(s.luogo.id, out var f)) { var b = Ammasso.Limiti(f.gameObject); p = Vector3.Lerp(p, b.center, x.figura); }
+        Vector3 fuori = s.luogo.ordine <= 3 ? DirezioneFuori(s) : new Vector3(s.terra.x, 0, s.terra.z);
+        if (prendi) cam.automatica = true; vistaIntera = false; cam.bersaglio = p; cam.yawTarget = Statue.Verso(fuori) + x.yaw + dondolo; cam.pitchTarget = x.pitch; cam.distTarget = x.dist * Allarga();
+    }
+    // in superficie si guarda nella direzione del cammino
+    Vector3 DirezioneFuori(Segnaposto s) { var d = s.luogo.id == "porta-inferno" ? superficie.CentroPorta - s.terra : s.luogo.id == "colle" ? superficie.CentroColle - s.terra : via.Direzione(s.dist + 1f); d.y = 0; return d; }
 
-        var em = ps.emission; em.rateOverTime = t.rate;
-
-        var sh = ps.shape;
-        sh.enabled = true; sh.shapeType = ParticleSystemShapeType.Circle; sh.radius = raggio; sh.radiusThickness = 1f;
-
-        var vel = ps.velocityOverLifetime;
-        vel.enabled = true; vel.space = ParticleSystemSimulationSpace.World;
-        vel.x = new ParticleSystem.MinMaxCurve(0f);
-        vel.y = new ParticleSystem.MinMaxCurve((t.cade ? -1f : 1f) * t.vel);
-        vel.z = new ParticleSystem.MinMaxCurve(0f);
-        if (t.vortice > 0f) { vel.orbitalY = new ParticleSystem.MinMaxCurve(t.vortice); }
-
-        if (t.rumore > 0f)
-        {
-            var n = ps.noise; n.enabled = true; n.strength = t.rumore; n.frequency = 0.25f; n.quality = ParticleSystemNoiseQuality.Low;
-        }
-
-        var col = ps.colorOverLifetime; col.enabled = true;
-        var g = new Gradient();
-        g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
-                  new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.2f), new GradientAlphaKey(1f, 0.8f), new GradientAlphaKey(0f, 1f) });
-        col.color = g;
-
-        var rend = go.GetComponent<ParticleSystemRenderer>();
-        rend.sharedMaterial = matParticelle;
-        rend.renderMode = ParticleSystemRenderMode.Billboard;
-        rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-
-        ps.Play();
-        ps.Simulate(vita, true, false); ps.Play(); // parte già "a regime"
+    // il soggetto sta al centro dello spazio libero dal pannello: la pagina dice quanto schermo copre (frazioni da destra e dal basso)
+    Vector2 riquadro, riquadroOra;
+    public void Riquadro(string s) { var p = s.Split(','); if (p.Length == 2) { float.TryParse(p[0], NumberStyles.Float, CultureInfo.InvariantCulture, out riquadro.x); float.TryParse(p[1], NumberStyles.Float, CultureInfo.InvariantCulture, out riquadro.y); } }
+    void SpostaCentro()
+    {
+        riquadroOra = Vector2.Lerp(riquadroOra, riquadro, 1f - Mathf.Exp(-3f * Time.unscaledDeltaTime)); occhio.ResetProjectionMatrix();
+        if (riquadroOra.sqrMagnitude < 0.00002f) return; var m = occhio.projectionMatrix; m[0, 2] = Mathf.Clamp(riquadroOra.x, 0f, 0.6f); m[1, 2] = -Mathf.Clamp(riquadroOra.y, 0f, 0.7f); occhio.projectionMatrix = m;
     }
 
     // ---------- logica ----------
 
-    void Seleziona(Segnaposto s, bool muoviCamera)
+    void Seleziona(Segnaposto s)
     {
-        selezionato = s;
-        if (s != null && muoviCamera) cam.Vai(s.pos, 55f);
+        inViaggio = false; selezionato = s; giraPiano = false; if (s == null) return;
+        distPercorsa = s.dist; if (s.luogo.ordine > 3) coperchioAperto = true; else coperchioAperto = coperchioAperto && s.luogo.ordine == 3;
+        tempoSosta = 0f; durataApri = 1.5f; Inquadra(s, 0f); cam.Volo();
     }
+    float durataApri = 2.6f; bool saltato;
 
-    // vero se tra la camera e il punto c'è la parete della voragine
-    bool Nascosto(Vector3 punto)
+    bool Visibile(Vector3 p)
     {
-        Vector3 da = cam.transform.position;
-        Vector3 verso = (da - punto).normalized;
-        return Physics.Linecast(da, punto + verso * 1.2f);
+        var da = cam.transform.position; bool chiuso = superficie.Apertura < 0.5f; if (chiuso && (p.y < -0.5f && SuCoperchio(p)) != (da.y < 0f && SuCoperchio(da))) return false;
+        return !Voragine.Coperto(da, p);
     }
 
     // vero se il tocco cade sul modello della caverna (il suo ingombro, visto dalla camera)
     bool ClicSuPorta(Vector2 schermo)
     {
-        if (portaModello == null) return false;
-        var c = Camera.main; if (c == null) return false;
-        bool primo = true; Bounds b = new Bounds();
-        foreach (var r in portaModello.GetComponentsInChildren<Renderer>())
-        {
-            if (primo) { b = r.bounds; primo = false; } else b.Encapsulate(r.bounds);
-        }
-        if (primo) return false;
-        b.Expand(new Vector3(1.5f, 1.5f, 1.5f));
-        return b.IntersectRay(c.ScreenPointToRay(schermo));
+        if (superficie.Caverna == null) return false; var b = Ammasso.Limiti(superficie.Caverna.gameObject); b.Expand(-2f);
+        return b.IntersectRay(occhio.ScreenPointToRay(schermo)) && Visibile(superficie.Bocca + Vector3.up * 3f);
     }
 
     Segnaposto PiuVicinoAlTocco(Vector2 schermo, float soglia)
     {
         Segnaposto best = null; float bd = soglia;
-        var c = cam.GetComponent<Camera>();
         foreach (var s in segnaposti)
         {
-            Vector3 sp = c.WorldToScreenPoint(s.pm);
-            if (sp.z <= 0 || Nascosto(s.pm)) continue;
-            float d = ((Vector2)sp - schermo).magnitude;
-            if (d < bd) { bd = d; best = s; }
+            if (s.visto < 0.3f) continue; if (s.etichetta.width > 1f && s.etichetta.Contains(schermo)) return s;
+            Vector3 sp = occhio.WorldToScreenPoint(s.pos); if (sp.z <= 0) continue; float d = ((Vector2)sp - schermo).magnitude; if (d < bd) { bd = d; best = s; }
         }
         return best;
-    }
-
-    // punto tra due luoghi che segue la parete della voragine (angolo e raggio interpolati) invece della corda,
-    // così il percorso non attraversa il terreno
-    // punto del segmento i (da perOrdine[i-1] a perOrdine[i]): dritto fino alla caverna, poi lungo la parete;
-    // attorno a Lucifero due archi che salgono sopra la statua invece di attraversarla
-    Vector3 Segmento(int i, float t)
-    {
-        Vector3 a = percorso[i - 1], b = percorso[i];
-        if (i == idxLucifero) return Arco(a, new Vector3(a.x, b.y, a.z), b, t);   // sale fuori dalla statua, poi entra dall'alto
-        if (i == idxBurella) return Arco(a, new Vector3(b.x, a.y, b.z), b, t);    // esce in orizzontale sopra la statua, poi scende di lato
-        return Curva(a, b, t, i <= idxPorta);
-    }
-
-    static Vector3 Arco(Vector3 a, Vector3 c, Vector3 b, float t)
-    {
-        float u = 1f - t;
-        return u * u * a + 2f * u * t * c + t * t * b;
-    }
-
-    // Cocito: Tolomea e Giudecca non devono stare dentro la statua; la burella naturale esce di lato, non dai suoi piedi
-    void SpostaCocito()
-    {
-        foreach (var id in new[] { "tolomea", "giudecca" })
-        {
-            var s = Trova(id);
-            if (s == null) continue;
-            var h = new Vector2(s.pos.x, s.pos.z);
-            if (h.magnitude >= 6.2f || h.magnitude < 0.01f) continue;
-            h = h.normalized * 6.2f;
-            s.pos = new Vector3(h.x, s.pos.y, h.y); s.pm = s.pos; s.go.transform.position = s.pos;
-        }
-        var b = Trova("natural-burella");
-        if (b != null)
-        {
-            float a = 315f * Mathf.Deg2Rad;
-            b.pos = new Vector3(Mathf.Cos(a) * 7.5f, -H + 0.8f, Mathf.Sin(a) * 7.5f);
-            b.pm = b.pos; b.go.transform.position = b.pos;
-        }
-    }
-
-    static Vector3 Curva(Vector3 a, Vector3 b, float t, bool dritto)
-    {
-        if (dritto) return Vector3.Lerp(a, b, t);
-        float ra = new Vector2(a.x, a.z).magnitude, rb = new Vector2(b.x, b.z).magnitude;
-        float aa = Mathf.Atan2(a.z, a.x) * Mathf.Rad2Deg, ab = Mathf.Atan2(b.z, b.x) * Mathf.Rad2Deg;
-        if (ra < 0.01f) aa = ab; else if (rb < 0.01f) ab = aa;
-        float ang = Mathf.LerpAngle(aa, ab, t) * Mathf.Deg2Rad;
-        float r = Mathf.Max(0f, Mathf.Lerp(ra, rb, t) - 1.0f * Mathf.Sin(Mathf.PI * t));
-        return new Vector3(Mathf.Cos(ang) * r, Mathf.Lerp(a.y, b.y, t), Mathf.Sin(ang) * r);
-    }
-
-    Vector3 PuntoSulPercorso(float dist)
-    {
-        if (percorso.Count == 0) return Vector3.zero;
-        dist = Mathf.Clamp(dist, 0f, lunghezze[lunghezze.Count - 1]);
-        for (int i = 1; i < percorso.Count; i++)
-            if (dist <= lunghezze[i])
-            {
-                float t = (dist - lunghezze[i - 1]) / Mathf.Max(lunghezze[i] - lunghezze[i - 1], 0.0001f);
-                return Segmento(i, t);
-            }
-        return percorso[percorso.Count - 1];
-    }
-
-    Segnaposto PiuVicinoSulPercorso(float dist)
-    {
-        int best = 0; float bd = float.MaxValue;
-        for (int i = 0; i < lunghezze.Count; i++)
-        {
-            float d = Mathf.Abs(lunghezze[i] - dist);
-            if (d < bd) { bd = d; best = i; }
-        }
-        return perOrdine[best];
     }
 
     // ---------- viaggio cinematografico ----------
 
     void AvviaViaggio()
     {
-        if (distPercorsa >= lunghezze[lunghezze.Count - 1] - 0.1f) { distPercorsa = 0f; sosta = 0f; }
-        prossimo = 1;
-        while (prossimo < lunghezze.Count && lunghezze[prossimo] <= distPercorsa + 0.01f) prossimo++;
-        if (prossimo >= lunghezze.Count) { distPercorsa = 0f; prossimo = 1; }
-        if (idxPorta >= 0) coperchioAperto = distPercorsa >= lunghezze[idxPorta] - 0.01f;   // da fuori il tappo è chiuso, da dentro aperto
-        inViaggio = true;
-        cam.automatica = true;
-        cam.yawTarget = cam.yaw;
+        if (!pronto) return; float fine = perOrdine[perOrdine.Count - 1].dist; if (distPercorsa >= fine - 0.1f) distPercorsa = 0f;
+        prossimo = 1; while (prossimo < perOrdine.Count && perOrdine[prossimo].dist <= distPercorsa + 0.01f) prossimo++;
+        coperchioAperto = distPercorsa >= perOrdine[idxPorta].dist - 0.01f; inViaggio = true; giraPiano = false; cam.automatica = true; cam.yawTarget = cam.yaw;
         if (selezionato == null) selezionato = perOrdine[Mathf.Max(prossimo - 1, 0)];
+        sosta = Mathf.Abs(perOrdine[prossimo - 1].dist - distPercorsa) < 0.05f ? DurataSosta(perOrdine[prossimo - 1]) * 0.6f : 0f; tempoSosta = 0f; if (sosta > 0f && (cam.transform.position - selezionato.pos).magnitude > 24f) { sosta += 2f; Inquadra(selezionato, 0f); cam.Volo(); }
     }
 
     void SaltaAvanti()
     {
-        if (!inViaggio) return;
-        if (sosta > 0f) { sosta = 0f; return; }          // durante una sosta: riparte subito
-        if (prossimo >= perOrdine.Count) return;
-        distPercorsa = lunghezze[prossimo] - 0.001f;     // in cammino: arriva subito al prossimo luogo
+        if (!inViaggio) return; if (sosta > 0f) { sosta = 0f; return; }          // durante una sosta: riparte subito
+        if (prossimo < perOrdine.Count) { distPercorsa = perOrdine[prossimo].dist - 0.001f; saltato = true; }     // in cammino: arriva subito al prossimo luogo
     }
 
     float DurataSosta(Segnaposto s)
-    {
-        int n = scenePerLuogo.TryGetValue(s.luogo.id, out var l) ? l.Count : 0;
-        return n == 0 ? 2.5f : Mathf.Clamp(n * SECONDI_PER_SCENA, 5f, 16f);
-    }
+    { int n = scenePerLuogo.TryGetValue(s.luogo.id, out var l) ? l.Count : 0; return n == 0 ? 4.5f : Mathf.Clamp(n * SECONDI_PER_SCENA, 6f, 18f); }
 
     void AvanzaViaggio()
     {
-        cam.bersaglio = dante.position; // la camera automatica si spegne da sola se l'utente la muove
+        // se si trascina la vista il viaggio continua e la camera segue i poeti da dove la si è messa, fino alla tappa successiva
+        if (sosta > 0f) { sosta -= Time.deltaTime; tempoSosta += Time.deltaTime; if (selezionato != null) Inquadra(selezionato, 16f * Mathf.Sin(tempoSosta * 0.22f), false); return; }
+        if (prossimo >= perOrdine.Count) { inViaggio = false; selezionato = null; VistaIntera(); return; }
 
-        if (sosta > 0f)
-        {
-            // sosta in un luogo: la camera gira lentamente attorno a Dante, le scene scorrono
-            sosta -= Time.deltaTime;
-            // la camera sta sul lato dell'asse e guarda verso la parete: oscilla lentamente, senza uscire dalla voragine
-            cam.yawTarget = YawEsterno(dante.position, cam.yawTarget) + 35f * Mathf.Sin(Time.time * 0.35f);
-            cam.pitchTarget = 36f; cam.distTarget = DistanzaCamera(dante.position, 0.8f);
-            // dove c'è una figura (Caronte, Cerbero, Lucifero) la camera si avvicina e la inquadra
-            if (selezionato != null && figurePerLuogo.TryGetValue(selezionato.luogo.id, out var fig) && fig != null)
-            {
-                var rs = fig.GetComponentsInChildren<Renderer>();
-                if (rs.Length > 0)
-                {
-                    var b = rs[0].bounds; foreach (var r in rs) b.Encapsulate(r.bounds);
-                    cam.bersaglio = b.center;
-                    cam.distTarget = Mathf.Clamp(b.size.magnitude * 1.7f, 13f, 26f);
-                    cam.pitchTarget = 24f;
-                }
-            }
-            return;
-        }
+        float restante = perOrdine[prossimo].dist - distPercorsa, fatta = distPercorsa - perOrdine[prossimo - 1].dist; float fattore = 0.30f + 0.70f * Mathf.Clamp01(Mathf.Min(restante, fatta + 0.8f) / 4f);     // parte e arriva piano
+        distPercorsa += VELOCITA * via.Passo(distPercorsa) * fattore * Time.deltaTime;
+        if (distPercorsa >= perOrdine[prossimo].dist) { distPercorsa = perOrdine[prossimo].dist; selezionato = perOrdine[prossimo]; sosta = DurataSosta(selezionato); tempoSosta = 0f; prossimo++; cam.automatica = true; if (saltato) { saltato = false; Inquadra(selezionato, 0f); cam.Volo(); } return; }
 
-        if (prossimo >= perOrdine.Count)
-        {
-            // arrivo in fondo: ritorno alla vista intera
-            inViaggio = false; cam.automatica = false; selezionato = null;
-            cam.Vai(new Vector3(0, -H * 0.45f, 0), 190f);
-            cam.pitch = 55f;
-            return;
-        }
-
-        float restante = lunghezze[prossimo] - distPercorsa;
-        float fattore = 0.3f + 0.7f * Mathf.Clamp01(restante / 7f);   // rallenta in arrivo
-        distPercorsa += VELOCITA * fattore * Time.deltaTime;
-
-        if (distPercorsa >= lunghezze[prossimo])
-        {
-            distPercorsa = lunghezze[prossimo];
-            dante.position = perOrdine[prossimo].pos;
-            selezionato = perOrdine[prossimo];
-            sosta = DurataSosta(selezionato);
-            prossimo++;
-            return;
-        }
-
-        dante.position = PuntoSulPercorso(distPercorsa);
-        cam.bersaglio = dante.position;
-
-        // inquadratura in movimento: dietro Dante, un po' dall'alto, guardando nella direzione di marcia
-        // mescolata con lo sguardo verso l'asse della voragine (così si vede l'interno)
-        Vector3 dir = perOrdine[prossimo].pos - dante.position;
-        Vector3 esterno = new Vector3(dante.position.x, 0f, dante.position.z);   // dall'asse verso la parete
-        Vector3 h = new Vector3(dir.x, 0f, dir.z);
-        // la camera guarda soprattutto verso la parete (sta dal lato dell'asse, dentro la voragine),
-        // con un po' di direzione di marcia
-        Vector3 mix = (h.sqrMagnitude > 0.5f ? h.normalized : Vector3.zero) * 0.4f + (esterno.sqrMagnitude > 1f ? esterno.normalized : Vector3.zero) * 0.6f;
-        if (mix.sqrMagnitude > 0.01f) cam.yawTarget = Mathf.Atan2(mix.x, mix.z) * Mathf.Rad2Deg;
-        cam.pitchTarget = 32f + Mathf.Clamp(-dir.y, 0f, 20f) * 0.6f; // più alta quando scende ripida
-        cam.distTarget = DistanzaCamera(dante.position, 0.9f);
+        // in cammino: dietro i poeti, dalla parte del vuoto; in volo su Gerione più lontano e più in alto
+        var p = via.A(distPercorsa); var dir = via.Direzione(distPercorsa); var h = new Vector3(dir.x, 0, dir.z).normalized; var fuori = new Vector3(p.x, 0, p.z).normalized; bool dentro = distPercorsa > via.InizioVoragine, volo = distPercorsa > via.InizioVolo && distPercorsa < via.FineVolo;
+        var mira = dentro ? (volo ? h * 0.9f + fuori * 0.35f : h * 0.72f + fuori * 0.45f) : h; cam.bersaglio = p + Vector3.up * (dentro ? 1.0f : 1.6f) + h * 0.8f; cam.yawTarget = Statue.Verso(mira);
+        cam.pitchTarget = volo ? 21f : dentro ? 17f + Mathf.Clamp(-dir.y, 0f, 0.7f) * 16f : 11f; cam.distTarget = (volo ? 12f : dentro ? 7.6f : 11f) * Allarga();
+        // due passaggi stretti: la porta di Dite si guarda dall'alto, oltre le mura; Anteo che posa i poeti, dal mezzo del ghiaccio
+        float g = Tratto("citta-di-dite", 6.5f), an = Tratto("pozzo-giganti", via.tappe["cerchio-9"] - via.tappe["pozzo-giganti"]);
+        if (g > 0f) { cam.yawTarget = Statue.Verso(Vector3.Slerp(mira.normalized, fuori, g)); cam.pitchTarget = Mathf.Lerp(cam.pitchTarget, 50f, g); cam.distTarget = Mathf.Lerp(cam.distTarget, 11.5f * Allarga(), g); }
+        if (an > 0f) { cam.yawTarget = Statue.Verso(fuori) + 30f; cam.pitchTarget = 7f; cam.distTarget = 10f; cam.bersaglio = p + Vector3.up * 2.4f; }
     }
 
-    // angolo della camera per guardare dall'asse verso la parete, nel punto dato
-    static float YawEsterno(Vector3 p, float attuale)
-    {
-        if (p.x * p.x + p.z * p.z < 1f) return attuale;
-        return Mathf.Atan2(p.x, p.z) * Mathf.Rad2Deg;
-    }
+    // 0..1..0 lungo il tratto di cammino che comincia a una tappa
+    float Tratto(string id, float lungo) { float t = (distPercorsa - via.tappe[id]) / lungo; return t <= 0f || t >= 1f ? 0f : Mathf.Clamp01(Mathf.Min(t * 5f, (1f - t) * 2.5f)); }
 
-    // distanza proporzionale al raggio della voragine in quel punto (più stretta in basso)
-    static float DistanzaCamera(Vector3 p, float fattore)
+    void MettiPoeti()
     {
-        float r = Mathf.Sqrt(p.x * p.x + p.z * p.z);
-        return Mathf.Clamp(r * fattore, 14f, 42f);
+        float t = Time.time, d = distPercorsa; bool cammina = inViaggio && sosta <= 0f && !SuUnMezzo(d);
+        Posa(dante, d - 0.15f, -0.16f, cammina ? Mathf.Abs(Mathf.Sin(d * 3.6f)) * 0.035f : 0f, cammina ? Mathf.Sin(d * 3.6f) * 2.2f : Mathf.Sin(t * 0.8f) * 0.5f);
+        Posa(virgilio, d + 0.72f, 0.18f, cammina ? Mathf.Abs(Mathf.Sin(d * 3.6f + 1f)) * 0.035f : 0f, cammina ? Mathf.Sin(d * 3.6f + 1f) * 2.2f : Mathf.Sin(t * 0.7f + 2f) * 0.5f);
+        var p = dante.position; Atmosfera.Lampada(0, p + Vector3.up * 1.5f + dante.forward * 0.5f, 8.5f, new Color(1f, 0.74f, 0.42f), 0.80f + 0.05f * Mathf.Sin(t * 7f));
+        lume.go.transform.position = p + Vector3.up * 1.3f; float lont = Vector3.Distance(cam.transform.position, p); lume.mat.SetFloat("_Visto", pronto && (selezionato != null || inViaggio) ? Mathf.Clamp01((lont - 24f) / 20f) : 0f);
     }
-
-    float DistanzaDi(Segnaposto s)
+    bool SuUnMezzo(float d) { foreach (var m in gironi.mezzi) if (d > m.da && d < m.a) return true; return false; }
+    void Posa(Transform x, float d, float lato, float su, float rolla)
     {
-        int i = perOrdine.IndexOf(s);
-        return i >= 0 ? lunghezze[i] : 0f;
+        d = Mathf.Clamp(d, 0f, via.Lunghezza); var dir = via.Direzione(d); dir.y = 0; if (dir.sqrMagnitude < 0.001f) dir = x.forward; dir.Normalize(); x.position = via.A(d) + Vector3.Cross(Vector3.up, dir) * lato + Vector3.up * su;
+        x.rotation = Quaternion.Slerp(x.rotation, Quaternion.LookRotation(dir) * Quaternion.Euler(0f, 0f, rolla), 1f - Mathf.Exp(-8f * Time.deltaTime));
     }
 
     void Update()
     {
-        InviaUi();
-        if (percorso.Count == 0) return;
-
-        if (inViaggio && cam.Mosso) { inViaggio = false; cam.automatica = false; }   // si muove la vista a mano: il viaggio va in pausa
+        InviaUi(); if (!pronto) return;
+        if (!cam.automatica) giraPiano = false; if (cam.Mosso) { inViaggio = false; vistaIntera = false; }   // ci si sposta con la tastiera: il viaggio va in pausa
         if (inViaggio) AvanzaViaggio();
+        else if (vistaIntera && giraPiano) { if (coperchioAperto) cam.yawTarget += Time.deltaTime * 2.2f; else { tempoGiro += Time.deltaTime; cam.yawTarget = YawPorta(); } }
+        else if (selezionato != null && cam.automatica) { tempoSosta += Time.deltaTime; Inquadra(selezionato, 14f * Mathf.Sin(tempoSosta * 0.2f)); }
 
-        AggiornaNebbia();
-        AggiornaSuono();
-
-        // il coperchio si apre quando il viaggio supera la caverna e si richiude se riparte da fuori;
-        // con un clic sulla caverna si apre, con un secondo clic si richiude
-        if (coperchio != null)
-        {
-            if (idxPorta >= 0)
-            {
-                bool oltre = distPercorsa >= lunghezze[idxPorta] - 0.01f;
-                if (inViaggio && oltre != eraOltre) coperchioAperto = oltre;
-                eraOltre = oltre;
-            }
-            if (coperchioAperto && !eraAperto) { Scintille(); cam.scossa = 1f; }   // scintille e un piccolo scossone all'apertura
-            eraAperto = coperchioAperto;
-            coperchioT = Mathf.MoveTowards(coperchioT, coperchioAperto ? 1f : 0f, Time.deltaTime / 1.4f);
-            bool visibile = coperchioT < 0.999f;
-            if (coperchio.gameObject.activeSelf != visibile) coperchio.gameObject.SetActive(visibile);
-            float e = 1f - coperchioT * coperchioT * (3f - 2f * coperchioT);   // si rimpicciolisce verso il centro
-            coperchio.localScale = new Vector3(e, e < 0.5f ? e * 2f : 1f, e);
-            var col = coperchio.GetComponentInChildren<MeshCollider>();
-            if (col != null) col.enabled = !coperchioAperto;
-        }
+        effetti.saturazione = Mathf.Lerp(0.88f, 0.70f, Mathf.InverseLerp(15f, 90f, cam.transform.position.y));      // dall'alto i cerchi non devono sembrare un arcobaleno
+        MettiPoeti(); gironi.Aggiorna(distPercorsa); meteore.Aggiorna(cam.transform.position); matSentiero.SetFloat("_Fatto", distPercorsa); AggiornaSuono(); AggiornaCoperchio(); Adatta();
 
         if (cam.ClicEseguito && !SuGui(cam.PosizioneClic))
         {
-            float soglia = 45f * ScalaGui();
-            var s = PiuVicinoAlTocco(cam.PosizioneClic, soglia);
-            if (s != null)
-            {
-                inViaggio = false; cam.automatica = false;
-                Seleziona(s, true); dante.position = s.pos; distPercorsa = DistanzaDi(s);
-                if (idxPorta >= 0 && coperchio != null && s != perOrdine[idxPorta] && s.luogo.ordine > perOrdine[idxPorta].luogo.ordine)
-                    coperchioAperto = true;   // un luogo dell'Inferno: serve il tappo aperto
-            }
-            else if (coperchio != null && ClicSuPorta(cam.PosizioneClic))
-            {
-                // il modello della caverna apre e chiude il tappo e mostra l'iscrizione per 2 secondi
-                inViaggio = false; cam.automatica = false;
-                coperchioAperto = !coperchioAperto;
-                iscrizioneFino = Time.unscaledTime + 2f;
-            }
+            var s = PiuVicinoAlTocco(cam.PosizioneClic, 34f * ScalaGui());
+            if (vistaIntera && !coperchioAperto && (s != null ? s.luogo.id == "porta-inferno" : ClicSuPorta(cam.PosizioneClic))) ApriChiudi();      // l'invito dell'inizio: si apre l'abisso, visto dall'alto
+            else if (s != null) { Seleziona(s); if (s.luogo.id == "porta-inferno") { ApriChiudi(); } }
+            else if (ClicSuPorta(cam.PosizioneClic)) ApriChiudi();
         }
 
         // cambio di luogo: si riparte dalla prima scena; in viaggio le scene scorrono da sole
         if (selezionato != precedente) { precedente = selezionato; idxScena = 0; tCiclo = 0f; }
         if (inViaggio && selezionato != null && scenePerLuogo.TryGetValue(selezionato.luogo.id, out var sc) && sc.Count > 1)
-        {
-            tCiclo += Time.deltaTime;
-            if (tCiclo > SECONDI_PER_SCENA) { tCiclo = 0f; idxScena = (idxScena + 1) % sc.Count; }
-        }
+        { tCiclo += Time.deltaTime; if (tCiclo > SECONDI_PER_SCENA) { tCiclo = 0f; idxScena = (idxScena + 1) % sc.Count; } }
+    }
 
-        // evidenzia il selezionato; Lucifero pulsa
-        dante.localScale = Vector3.one * 3.2f * Mathf.Clamp(Vector3.Distance(cam.transform.position, dante.position) / 90f, 0.45f, 1f);
+    void LateUpdate() { if (!pronto) return; Livelli.Aggiorna(cam.transform.position); SpostaCentro(); AggiornaSegni(); InviaEtichette(); }
+
+    // la caverna apre e chiude l'abisso e mostra l'iscrizione della porta
+    // a porta chiusa l'Inferno sotto la terra non si disegna
+    List<GameObject> sotto; bool nascosto;
+    void Nascondi(bool si)
+    {
+        if (sotto == null) { sotto = new List<GameObject> { gironi.Tutto }; foreach (Transform t in transform.Find("Voragine")) if (t.name.StartsWith("Dite") || t.name.StartsWith("Malebolge") || t.name.StartsWith("Cocito")) sotto.Add(t.gameObject); }
+        if (si == nascosto) return; nascosto = si; foreach (var g in sotto) g.SetActive(!si);
+    }
+    void ApriChiudi() { bool intera = vistaIntera || selezionato == null; inViaggio = false; coperchioAperto = !coperchioAperto; iscrizioneFino = Time.unscaledTime + 3.2f; durataApri = coperchioAperto ? 4.2f : 2.2f; if (intera && cam.automatica) { VistaIntera(); cam.Volo(coperchioAperto ? 1.1f : 0f, coperchioAperto ? 0f : 10f); } }
+
+    void AggiornaCoperchio()
+    {
+        bool oltre = distPercorsa >= perOrdine[idxPorta].dist - 0.01f; if (inViaggio && oltre != eraOltre) { durataApri = 2.6f; coperchioAperto = oltre; if (oltre) iscrizioneFino = Time.unscaledTime + 4.5f; } eraOltre = oltre;
+        if (coperchioAperto && !eraAperto) { meteore.Eruzione(); cam.scossa = 0.8f; } eraAperto = coperchioAperto;
+        coperchioT = Mathf.MoveTowards(coperchioT, coperchioAperto ? 1f : 0f, Time.deltaTime / durataApri); superficie.Apri(coperchioT); Nascondi(coperchioT <= 0.001f);
+    }
+
+    // segnaposti: si spengono dietro la roccia e quando si è molto vicini
+    int giroSegni;
+    void AggiornaSegni()
+    {
+        for (int i = 0; i < 6 && segnaposti.Count > 0; i++) { giroSegni = (giroSegni + 1) % segnaposti.Count; var s = segnaposti[giroSegni]; s.coperto = !Visibile(s.pos); }
+        var o = cam.transform.position;
         foreach (var s in segnaposti)
         {
-            bool sel = s == selezionato;
-            float base_ = s.luogo.tipo == "zona" ? 1.3f : 2.0f;
-            if (s.luogo.id == "acheronte") base_ *= 0.7f;   // più piccolo: deve restare sotto il coperchio
-            if (s == lucifero) base_ *= 1.6f + 0.35f * Mathf.Sin(Time.time * 2.2f);
-            float vicino = Mathf.Clamp(Vector3.Distance(cam.transform.position, s.go.transform.position) / 90f, 0.45f, 1f);   // da vicino i segnaposti non coprono la scena
-            s.go.transform.localScale = Vector3.one * (base_ * vicino * (sel ? 1.8f : 1f));
+            bool sel = s == selezionato; float d = Vector3.Distance(o, s.pos); float v = s.coperto ? 0f : Mathf.Clamp01((d - 5f) / 6f); if (d > 30f && s.luogo.tipo == "zona" && !sel) v *= Mathf.Clamp01((70f - d) / 25f); if (inViaggio) v *= sel ? 0f : 0.45f; else if (sel && cam.automatica && !vistaIntera) v = 0f;     // il luogo inquadrato non ha bisogno del segno
+            s.visto = Mathf.MoveTowards(s.visto, v, Time.unscaledDeltaTime * 4f); s.mat.SetFloat("_Visto", s.visto); s.mat.SetFloat("_Scelto", sel ? 1f : 0f); bool a = s.visto > 0.01f; if (s.go.activeSelf != a) s.go.SetActive(a);
         }
     }
 
-    // ---------- nebbia, suono, scintille ----------
-
-    void AggiornaNebbia()
+    // se il dispositivo fatica si toglie qualcosa, un gradino per volta: antialias (4x, 2x, niente), bagliori larghi, punti da disegnare.
+    // Se due gradini di fila non servono a niente si rimettono: il limite è altrove (per esempio il risparmio energetico del browser)
+    static readonly float[] SOGLIA = { 50f, 46f, 38f, 38f, 28f };
+    float tempoFps, fpsPrima = -1f, fpsMinimi = 60f, attesa = 3f; int fotogrammi, gradino, inutili;
+    void Gradino(int g)
     {
-        var c = cam.transform.position;
-        float t = Mathf.Clamp01(-c.y / H);
-        int ib = IndiceBanda(t);
-        Color bersaglio = ib < 0 ? new Color(0.06f, 0.05f, 0.05f) : TEMI[Mathf.Clamp(bande[ib].cerchio, 0, 9)].muro * 0.30f;
-        bersaglio.a = 1f;
-        coloreNebbia = Color.Lerp(coloreNebbia, bersaglio, 1f - Mathf.Exp(-2f * Time.deltaTime));
-        float dentro = Mathf.Clamp01((-c.y - 3f) / 10f);        // 0 fuori, 1 ben dentro la voragine
-        RenderSettings.fog = dentro > 0.01f;
-        RenderSettings.fogMode = FogMode.Exponential;
-        RenderSettings.fogColor = coloreNebbia;
-        RenderSettings.fogDensity = 0.013f * dentro;
-        cam.GetComponent<Camera>().backgroundColor = Color.Lerp(sfondoIniziale, coloreNebbia * 0.7f, dentro);
+        gradino = g; QualitySettings.antiAliasing = g >= 2 ? 0 : g == 1 ? 2 : 4; effetti.livelli = g >= 3 ? 3 : leggero ? 4 : 6; attesa = 1.5f;
+#if UI_HTML
+        EsploraRisoluzione(g >= 5 ? 0.65f : g == 4 ? 0.8f : 1f);
+#endif
     }
+    void Adatta()
+    {
+        if (attesa > 0f) { attesa -= Time.unscaledDeltaTime; tempoFps = 0f; fotogrammi = 0; return; }
+        tempoFps += Time.unscaledDeltaTime; fotogrammi++; if (tempoFps < 2.5f) return; float fps = fotogrammi / tempoFps; tempoFps = 0f; fotogrammi = 0; if (!Application.isFocused) { fpsPrima = -1f; return; }
+        // da pochissimi a tanti fotogrammi in un attimo: era il browser a frenare (finestra coperta), non il dispositivo. Si torna alla qualità piena
+        if (fpsMinimi < 8f && fps > 45f) { fpsMinimi = 60f; fpsPrima = -1f; inutili = 0; if (gradino > (leggero ? 2 : 0)) Gradino(leggero ? 2 : 0); return; }
+        fpsMinimi = Mathf.Min(fps, fpsMinimi * 2.5f);
+        if (fpsPrima > 0f) { inutili = fps > fpsPrima * 1.05f ? 0 : inutili + 1; fpsPrima = -1f; if (inutili >= 2) { inutili = 0; Gradino(Mathf.Max(leggero ? 2 : 0, gradino - 2)); attesa = 45f; return; } }
+        if (gradino >= SOGLIA.Length || fps > SOGLIA[gradino]) return; fpsPrima = fps; Gradino(gradino + 1);
+    }
+
+    // ---------- suono ----------
 
     void AggiornaSuono()
     {
@@ -893,11 +468,7 @@ public class Esplora : MonoBehaviour
         }
         // quale traccia: fuori dalla voragine la prima; dentro, quella del cerchio dove si trova l'attenzione
         int tr = 0;
-        if (coperchioAperto)
-        {
-            int ib = IndiceBanda(Mathf.Clamp01(-cam.bersaglio.y / H));
-            tr = TRACCIA_PER_CERCHIO[ib < 0 ? 0 : Mathf.Clamp(bande[ib].cerchio, 0, 9)];
-        }
+        if (coperchioAperto && !vistaIntera) tr = TRACCIA_PER_CERCHIO[Mathf.Max(0, Voragine.Cerchio(cam.bersaglio.y))];
         if (tr != tracciaCorrente && tracce[tr] == null && !tracceInCaricamento[tr]) StartCoroutine(CaricaTraccia(tr));   // si scarica solo quando serve
         if (tr != tracciaCorrente && tracce[tr] != null)
         {
@@ -927,59 +498,6 @@ public class Esplora : MonoBehaviour
             else Debug.LogWarning("[Esplora] Traccia audio non caricata: " + NOMI_TRACCE[i] + " (" + rq.error + ")");
         }
         tracceInCaricamento[i] = false;
-    }
-
-    // scintille che salgono dalla voragine quando si toglie il coperchio
-    void Scintille()
-    {
-        var go = new GameObject("Scintille"); go.transform.SetParent(transform, false);
-        go.transform.position = new Vector3(0, -4f, 0); go.transform.rotation = Quaternion.Euler(-90f, 0f, 0f);
-        var ps = go.AddComponent<ParticleSystem>();
-        ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-        var main = ps.main;
-        main.loop = false; main.duration = 1.2f; main.startLifetime = 3.5f;
-        main.startSpeed = new ParticleSystem.MinMaxCurve(10f, 22f);
-        main.startSize = new ParticleSystem.MinMaxCurve(0.5f, 1.3f);
-        main.startColor = new ParticleSystem.MinMaxGradient(new Color(1f, 0.6f, 0.2f, 0.9f), new Color(1f, 0.9f, 0.5f, 0.9f));
-        main.simulationSpace = ParticleSystemSimulationSpace.World;
-        main.maxParticles = 200;
-        var em = ps.emission; em.rateOverTime = 0f; em.SetBursts(new[] { new ParticleSystem.Burst(0f, 160) });
-        var sh = ps.shape; sh.shapeType = ParticleSystemShapeType.Circle; sh.radius = R * 0.8f; sh.radiusThickness = 1f;
-        var col = ps.colorOverLifetime; col.enabled = true;
-        var g = new Gradient();
-        g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
-                  new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0.8f, 0.6f), new GradientAlphaKey(0f, 1f) });
-        col.color = g;
-        var rend = go.GetComponent<ParticleSystemRenderer>();
-        rend.sharedMaterial = matParticelle; rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        ps.Play();
-        Destroy(go, 6f);
-    }
-
-    // braci che salgono lente dalla bocca della caverna
-    void Braci(Vector3 pos)
-    {
-        var go = new GameObject("Braci"); go.transform.SetParent(transform, false);
-        go.transform.position = pos; go.transform.rotation = Quaternion.Euler(-90f, 0f, 0f);
-        var ps = go.AddComponent<ParticleSystem>();
-        ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-        var main = ps.main;
-        main.loop = true; main.startLifetime = 3f;
-        main.startSpeed = new ParticleSystem.MinMaxCurve(1.2f, 3f);
-        main.startSize = new ParticleSystem.MinMaxCurve(0.25f, 0.55f);
-        main.startColor = new ParticleSystem.MinMaxGradient(new Color(1f, 0.35f, 0.1f, 0.9f), new Color(1f, 0.7f, 0.2f, 0.9f));
-        main.simulationSpace = ParticleSystemSimulationSpace.World;
-        main.maxParticles = 60;
-        var em = ps.emission; em.rateOverTime = 12f;
-        var sh = ps.shape; sh.shapeType = ParticleSystemShapeType.Cone; sh.angle = 18f; sh.radius = 2.2f;
-        var col = ps.colorOverLifetime; col.enabled = true;
-        var g = new Gradient();
-        g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
-                  new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.2f), new GradientAlphaKey(0f, 1f) });
-        col.color = g;
-        var rend = go.GetComponent<ParticleSystemRenderer>();
-        rend.sharedMaterial = matParticelle; rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        ps.Play();
     }
 
     // ---------- tavole ----------
@@ -1020,13 +538,15 @@ public class Esplora : MonoBehaviour
     class StatoUi
     {
         public string stato = "", nome = "", descrizione = "", titolo = "", sintesi = "", url = "", didascalia = "", indirizzo = "";
-        public bool haPercorso, viaggio, suono, haLuogo, haScene, ia;
+        public bool haPercorso, viaggio, suono, haLuogo, haScene, ia, chiuso;
         public int tappa, totale, scena, numScene, canto;
     }
     string ultimoStatoUi = ""; float tempoUi;
 
 #if UI_HTML
     [System.Runtime.InteropServices.DllImport("__Internal")] static extern void EsploraUiAggiorna(string json);
+    [System.Runtime.InteropServices.DllImport("__Internal")] static extern void EsploraEtichette(string json);
+    [System.Runtime.InteropServices.DllImport("__Internal")] static extern void EsploraRisoluzione(float quanto);
 #endif
 
     // manda a esplora/index.html lo stato da mostrare (barra, luogo, scena); solo quando cambia
@@ -1035,7 +555,7 @@ public class Esplora : MonoBehaviour
 #if UI_HTML
         if (Time.unscaledTime - tempoUi < 0.1f) return;
         tempoUi = Time.unscaledTime;
-        var u = new StatoUi { stato = stato, haPercorso = percorso.Count > 0, viaggio = inViaggio, suono = suonoAcceso, totale = perOrdine.Count };
+        var u = new StatoUi { stato = stato, haPercorso = pronto, viaggio = inViaggio, suono = suonoAcceso, chiuso = !coperchioAperto, totale = perOrdine.Count };
         if (inViaggio && prossimo <= perOrdine.Count) u.tappa = Mathf.Min(prossimo, perOrdine.Count);
         if (selezionato != null)
         {
@@ -1064,28 +584,53 @@ public class Esplora : MonoBehaviour
     // comandi dai pulsanti HTML: unityInstance.SendMessage("Esplora", "Comando", "viaggio")
     public void Comando(string c)
     {
+        if (c == "integrata") { if (gradino < 1) Gradino(1); return; }      // lo dice la pagina: scheda grafica integrata, si parte con meno antialias
         suonoAvviato = true;   // il clic sull'HTML è il gesto che il browser chiede per far partire il suono
+        if (!pronto) return;
+        if (c.StartsWith("vai:")) { var s = segnaposti.Find(x => x.luogo.id == c.Substring(4)); if (s != null) Seleziona(s); tempoUi = -1f; return; }
         switch (c)
         {
-            case "viaggio":
-                if (percorso.Count == 0) break;
-                if (inViaggio) { inViaggio = false; cam.automatica = false; } else AvviaViaggio();
-                break;
+            case "viaggio": if (inViaggio) inViaggio = false; else AvviaViaggio(); break;
             case "avanti": SaltaAvanti(); break;
-            case "intera":
-                inViaggio = false; cam.automatica = false; selezionato = null;
-                cam.Vai(new Vector3(0, -H * 0.45f, 0), 190f);
-                break;
+            case "intera": inViaggio = false; selezionato = null; VistaIntera(); cam.Volo(); break;
+            case "porta": ApriChiudi(); break;
             case "suono": suonoAcceso = !suonoAcceso; break;
             case "chiudi": selezionato = null; break;
             case "prec": case "succ":
-                if (selezionato != null && scenePerLuogo.TryGetValue(selezionato.luogo.id, out var l) && l.Count > 1)
-                {
-                    idxScena = (idxScena + (c == "succ" ? 1 : l.Count - 1)) % l.Count; tCiclo = 0f;
-                }
+                if (selezionato != null && scenePerLuogo.TryGetValue(selezionato.luogo.id, out var l) && l.Count > 1) { idxScena = (idxScena + (c == "succ" ? 1 : l.Count - 1)) % l.Count; tCiclo = 0f; }
                 break;
         }
         tempoUi = -1f;   // aggiorna subito l'HTML
+    }
+
+    // ---------- etichette ----------
+
+    // quali nomi mostrare: il luogo scelto, i cerchi e, da vicino, le zone; senza sovrapporsi
+    readonly List<Segnaposto> nomi = new List<Segnaposto>(); readonly StringBuilder sb = new StringBuilder(); string ultimeEtichette = "";
+    void ScegliNomi(float scala)
+    {
+        nomi.Clear(); var o = cam.transform.position;
+        for (int giro = 0; giro < 3; giro++) foreach (var s in segnaposti)
+        {
+            bool scelto = s == selezionato, grande = s.luogo.tipo == "cerchio" || s.luogo.id == "porta-inferno" || s.luogo.id == "lucifero"; if (giro != (scelto ? 0 : grande ? 1 : 2)) continue; s.etichetta = new Rect();
+            if (s.visto < 0.35f || (giro == 2 && Vector3.Distance(o, s.pos) > 45f) || (inViaggio && !scelto && giro == 2)) continue;
+            var p = occhio.WorldToScreenPoint(s.pos); if (p.z <= 0f || p.x < 0 || p.x > Screen.width || p.y < 0 || p.y > Screen.height) continue;
+            var r = new Rect(p.x + 9f * scala, p.y - 11f * scala, (s.luogo.nome.Length * 7.6f + 8f) * scala, 22f * scala); bool libero = r.xMax < Screen.width * (1f - riquadro.x) + 60f * scala;
+            foreach (var q in nomi) if (q.etichetta.Overlaps(r)) { libero = false; break; } if (!libero) continue; s.etichetta = r; nomi.Add(s);
+        }
+    }
+
+    static string Num(float x) { return x.ToString("0.0", CultureInfo.InvariantCulture); }
+    // coordinate in frazione dello schermo: la pagina le trasforma in punti, qualunque sia la risoluzione del disegno
+    void InviaEtichette()
+    {
+        ScegliNomi(ScalaGui());
+#if UI_HTML
+        sb.Length = 0; sb.Append("{\"e\":["); bool primo = true;
+        foreach (var s in nomi)
+        { var p = occhio.WorldToScreenPoint(s.pos); if (!primo) sb.Append(','); primo = false; sb.Append("{\"i\":\"").Append(s.luogo.id).Append("\",\"x\":").Append(Num(p.x / Screen.width * 1000f)).Append(",\"y\":").Append(Num((1f - p.y / Screen.height) * 1000f)).Append(",\"v\":").Append(Num(s.visto)).Append(",\"s\":").Append(s == selezionato ? 1 : 0).Append('}'); }
+        sb.Append("],\"p\":").Append(Time.unscaledTime < iscrizioneFino ? 1 : 0).Append('}'); string j = sb.ToString(); if (j != ultimeEtichette) { ultimeEtichette = j; EsploraEtichette(j); }
+#endif
     }
 
     // ---------- interfaccia (IMGUI, semplice e leggera) ----------
@@ -1136,28 +681,14 @@ public class Esplora : MonoBehaviour
         GUI.matrix = Matrix4x4.Scale(new Vector3(s, s, 1));
         float W = Screen.width / s, Hh = Screen.height / s;
 
-        // etichette: il luogo scelto e i cerchi (saltando quelle che si sovrappongono)
-        var c = cam.GetComponent<Camera>();
-        var occupati = new List<Rect>();
-        for (int pass = 0; pass < 2; pass++)
-        foreach (var sp in segnaposti)
+#if !UI_HTML
+        // etichette
+        foreach (var sp in nomi)
         {
-            bool scelto = sp == selezionato;
-            if (pass == 0 ? !scelto : (scelto || sp.luogo.tipo != "cerchio")) continue;
-            Vector3 p = c.WorldToScreenPoint(sp.pm + Vector3.up * 2.5f);
-            if (p.z <= 0 || Nascosto(sp.pm)) continue;
-            string nome = Pulisci(sp.luogo.nome);
-            var r = new Rect(p.x / s + 4, (Screen.height - p.y) / s - 10, stEtichetta.CalcSize(new GUIContent(nome)).x + 4, 20);
-            if (selezionato != null && rPannello.Overlaps(r)) continue; // non sopra il pannello
-            bool libero = true;
-            foreach (var o in occupati) if (o.Overlaps(r)) { libero = false; break; }
-            if (!libero) continue;
-            occupati.Add(r);
-            GUI.Label(new Rect(r.x + 1, r.y + 1, r.width, r.height), nome, stOmbra);
-            GUI.Label(r, nome, stEtichetta);
+            var r = new Rect(sp.etichetta.x / s, (Screen.height - sp.etichetta.yMax) / s, sp.etichetta.width / s + 30f, 20f); string nome = Pulisci(sp.luogo.nome);
+            GUI.Label(new Rect(r.x + 1, r.y + 1, r.width, r.height), nome, stOmbra); GUI.Label(r, nome, stEtichetta);
         }
 
-#if !UI_HTML
         // barra in alto
         bool largo = W >= 560f;
         rBarra = new Rect(8, 8, largo ? 590f : W - 16f, 44);
@@ -1166,19 +697,15 @@ public class Esplora : MonoBehaviour
         if (largo) { GUI.Label(new Rect(16, 12, 150, 36), "Inferno · 3D", stTitolo); xTitolo = 164f; }
         float bw = (rBarra.width - xTitolo - 8f - 12f - 3f * 4f) / 4f;       // quattro pulsanti uguali
         float x0 = rBarra.x + xTitolo + 8f;
-        if (percorso.Count > 0 && GUI.Button(new Rect(x0, 14, bw, 32), inViaggio ? "Pausa" : "Viaggio"))
+        if (pronto && GUI.Button(new Rect(x0, 14, bw, 32), inViaggio ? "Pausa" : "Viaggio"))
         {
-            if (inViaggio) { inViaggio = false; cam.automatica = false; }
-            else AvviaViaggio();
+            Comando("viaggio");
         }
         GUI.enabled = inViaggio;
         if (GUI.Button(new Rect(x0 + bw + 4f, 14, bw, 32), "Avanti")) SaltaAvanti();
         GUI.enabled = true;
         if (GUI.Button(new Rect(x0 + 2f * (bw + 4f), 14, bw, 32), "Vista intera"))
-        {
-            inViaggio = false; cam.automatica = false; selezionato = null;
-            cam.Vai(new Vector3(0, -H * 0.45f, 0), 190f);
-        }
+            Comando("intera");
         if (GUI.Button(new Rect(x0 + 3f * (bw + 4f), 14, bw, 32), suonoAcceso ? "Suono" : "Muto")) { suonoAcceso = !suonoAcceso; suonoAvviato = true; }
         if (inViaggio && prossimo <= perOrdine.Count)
             GUI.Label(new Rect(rBarra.x + 8f, rBarra.yMax + 2f, 260, 20), $"Tappa {Mathf.Min(prossimo, perOrdine.Count)} di {perOrdine.Count}", stPiccolo);
@@ -1254,44 +781,7 @@ public class Esplora : MonoBehaviour
             GUILayout.EndArea();
             }
         }
-
-        // fumetto vicino al luogo durante le soste del viaggio
-        if (inViaggio && sosta > 0f && selezionato != null && scenePerLuogo.TryGetValue(selezionato.luogo.id, out var lf) && lf.Count > 0)
-        {
-            var rif = lf[Mathf.Clamp(idxScena, 0, lf.Count - 1)];
-            Vector3 pb = c.WorldToScreenPoint(selezionato.pm + Vector3.up * 5f);
-            if (pb.z > 0f)
-            {
-                string titolo = $"Canto {rif.canto} · {Pulisci(rif.scena.titolo_scena)}";
-                string sint = Pulisci(rif.scena.sintesi);
-                if (sint.Length > 120) sint = sint.Substring(0, 120).TrimEnd() + "...";
-                float bwf = Mathf.Min(250f, W - 24f);
-                float bhf = 14f + stEtichetta.CalcHeight(new GUIContent(titolo), bwf - 16f) + stPiccolo.CalcHeight(new GUIContent(sint), bwf - 16f);
-                var rb = new Rect(Mathf.Clamp(pb.x / s - bwf * 0.5f, 8f, W - bwf - 8f), Mathf.Clamp((Screen.height - pb.y) / s - bhf, 60f, Hh - bhf - 58f), bwf, bhf);
-                {
-                    GUI.Box(rb, GUIContent.none);
-                    GUI.Label(new Rect(rb.x + 8f, rb.y + 4f, rb.width - 16f, bhf - 6f), titolo, stEtichetta);
-                    GUI.Label(new Rect(rb.x + 8f, rb.y + 4f + stEtichetta.CalcHeight(new GUIContent(titolo), bwf - 16f), rb.width - 16f, bhf), sint, stPiccolo);
-                }
-            }
-        }
-
 #endif
-        // l'iscrizione sulla porta dell'Inferno, vicino alla caverna
-        if (portaModello != null)
-        {
-            Vector3 pi = c.WorldToScreenPoint(portaModello.position + Vector3.up * 13f);
-            if (pi.z > 0f && Time.unscaledTime < iscrizioneFino)
-            {
-                string iscr = "LASCIATE OGNE SPERANZA, VOI CH'INTRATE";
-                var stIscr = new GUIStyle(stEtichetta) { fontSize = 15, alignment = TextAnchor.MiddleCenter };
-                stIscr.normal.textColor = new Color(0.97f, 0.78f, 0.45f);
-                var ri = new Rect(pi.x / s - 190f, (Screen.height - pi.y) / s - 14f, 380f, 28f);
-                var stOm = new GUIStyle(stIscr); stOm.normal.textColor = new Color(0.25f, 0.02f, 0.02f, 0.95f);
-                GUI.Label(new Rect(ri.x + 1.5f, ri.y + 1.5f, ri.width, ri.height), iscr, stOm);
-                GUI.Label(ri, iscr, stIscr);
-            }
-        }
         GUI.matrix = m;
     }
 }

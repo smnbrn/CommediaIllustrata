@@ -23,10 +23,12 @@ public static class CostruisciPurgatorio
     }
 
     [MenuItem("Esplora/Costruisci WebGL Purgatorio")]
-    public static void Costruisci()
+    public static void Costruisci() { Costruisci("esplora-purgatorio", UnityEditor.WebGL.WasmCodeOptimization.DiskSizeLTO); }   // codice più piccolo, anche se la build è più lenta
+
+    public static void Costruisci(string cartella, UnityEditor.WebGL.WasmCodeOptimization codice)
     {
         if (!File.Exists(SCENA)) CreaScena();
-        string uscita = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "esplora-purgatorio"));
+        string uscita = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", cartella));
         PlayerSettings.productName = "Purgatorio 3D";
         PlayerSettings.companyName = "CommediaIllustrata";
         PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Gzip;
@@ -37,12 +39,13 @@ public static class CostruisciPurgatorio
         PlayerSettings.WebGL.template = "PROJECT:Purgatorio";
         PlayerSettings.SetManagedStrippingLevel(UnityEditor.Build.NamedBuildTarget.WebGL, ManagedStrippingLevel.High);
         PlayerSettings.runInBackground = true;
-        UnityEditor.WebGL.UserBuildSettings.codeOptimization = UnityEditor.WebGL.WasmCodeOptimization.DiskSizeLTO;
+        UnityEditor.WebGL.UserBuildSettings.codeOptimization = codice;
         PlayerSettings.stripEngineCode = true;
         PlayerSettings.SplashScreen.show = false;
 
         var opzioni = new BuildPlayerOptions { scenes = new[] { SCENA }, locationPathName = uscita, target = BuildTarget.WebGL, options = BuildOptions.None };
-        var esclusi = EsclusioneModelli.Escludi(EsclusioneModelli.INFERNO, true);   // niente modelli e musica dell'Inferno in questa build
+        var fuori = new System.Collections.Generic.List<string>(EsclusioneModelli.INFERNO); fuori.Remove("Terra"); fuori.AddRange(EsclusioneModelli.PURGATORIO);
+        var esclusi = EsclusioneModelli.Escludi(fuori.ToArray(), true, EsclusioneModelli.SOLO_INFERNO);   // niente modelli e musica dell'Inferno in questa build
         BuildReport r;
         try { r = BuildPipeline.BuildPlayer(opzioni); }
         finally { EsclusioneModelli.Ripristina(esclusi); }

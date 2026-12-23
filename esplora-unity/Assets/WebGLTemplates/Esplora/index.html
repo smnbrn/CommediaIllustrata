@@ -58,6 +58,21 @@
       .e3-vuoto { margin: 0; font-style: italic; color: var(--tenue); }
       #compatta3d { display: none; }
 
+      /* nomi dei luoghi scritti sopra la scena, e l'iscrizione della porta */
+      #etichette { position: fixed; inset: 0; z-index: 5; overflow: hidden; pointer-events: none; }
+      #etichette span { position: absolute; left: 0; top: 0; padding-left: 0.75rem; white-space: nowrap; font-size: 0.98rem; line-height: 1; color: #f3e8d2; opacity: 0;
+                        text-shadow: 0 0 3px #000, 0 1px 6px rgb(0 0 0 / 0.9); will-change: transform; }
+      #etichette span[data-scelto="1"] { font-size: 1.12rem; color: #ffd9a0; }
+      #iscrizione3d { position: fixed; z-index: 6; left: 50%; top: 46%; transform: translate(-50%, -50%); margin: 0; width: min(92vw, 46rem); text-align: center; pointer-events: none;
+                      font-size: clamp(1.5rem, 4.6vw, 2.9rem); line-height: 1.25; letter-spacing: 0.06em; color: #f0b27a; text-shadow: 0 0 22px rgb(255 90 20 / 0.55), 0 2px 10px #000;
+                      opacity: 0; transition: opacity 0.9s ease; }
+      #iscrizione3d[data-si="1"] { opacity: 1; }
+      #iscrizione3d small { display: block; margin-top: 0.35rem; font-size: 0.42em; letter-spacing: 0.02em; font-style: italic; color: #d9c7ab; }
+      #invito3d { position: fixed; z-index: 13; left: 50%; bottom: 3.6rem; transform: translateX(-50%); margin: 0; padding: 0.35rem 1.1rem; border-radius: 999px; text-align: center;
+                  font-size: 1.05rem; font-style: italic; color: var(--inchiostro); background: color-mix(in srgb, var(--carta) 92%, transparent); border: 1px solid var(--linea); pointer-events: none; }
+      #invito3d[hidden] { display: none; }
+      @media (prefers-reduced-motion: reduce) { #iscrizione3d { transition: none; } }
+
       /* in basso: i soliti collegamenti, discreti */
       #torna { position: fixed; z-index: 14; right: 0.75rem; bottom: 0.75rem; padding: 0.3rem 0.8rem; font-size: 0.95rem; color: var(--inchiostro); text-decoration: none;
                background: color-mix(in srgb, var(--carta) 92%, transparent); border: 1px solid var(--linea); border-radius: 999px; }
@@ -95,6 +110,9 @@
   </head>
   <body>
     <canvas id="unity-canvas" tabindex="-1"></canvas>
+    <div id="etichette" aria-hidden="true"></div>
+    <p id="iscrizione3d" aria-hidden="true">Lasciate ogne speranza, voi ch’intrate<small>Inferno III, 9</small></p>
+    <p id="invito3d" hidden>Tocca la porta per aprire l’abisso, o premi Viaggio</p>
     <header class="testata" id="testata">
       <a class="marchio" href="../index.html" aria-label="Commedia Illustrata, torna alla lettura">
         <span class="marchio-nome">Commedia <em>Illustrata</em></span>
@@ -145,22 +163,16 @@
     <div id="caricamento">
       <div id="titolo">Discesa in corso…</div>
       <div id="barra"><div id="avanzamento"></div></div>
-      <div id="dettaglio">Al primo accesso si scaricano circa 10 MB; le volte dopo parte subito.</div>
+      <div id="dettaglio">Al primo accesso si scaricano circa 12 MB; le volte dopo parte subito.</div>
     </div>
     <a id="torna" href="../index.html">← Torna alla lettura</a>
     <details id="crediti"><summary><span class="cr-lungo">Crediti dei modelli 3D</span><span class="cr-corto">Crediti 3D</span></summary>Modelli 3D su Sketchfab (CC BY 4.0):
       <a href="https://skfb.ly/6yrpM" target="_blank" rel="noopener">«Caronte»</a> di gb.prof.69,
       <a href="https://skfb.ly/67NZT" target="_blank" rel="noopener">«Cerberus»</a> di SeducedPigeon (Sian Knight),
       <a href="https://sketchfab.com/3d-models/satan-jean-jacques-feuchere-1807-1852-b798f112a5b34b49a2f3c4200358a33d" target="_blank" rel="noopener">«Satan, Jean-Jacques Feuchère»</a> di re1monsen,
-      <a href="https://sketchfab.com/3d-models/low-poly-forest-tree-pack-5ff5a51e74324845a4e4905f182dfb2b" target="_blank" rel="noopener">«Low Poly Forest Tree Pack»</a> di 99.Miles,
-      <a href="https://sketchfab.com/3d-models/mountain-low-poly-for-distant-mountains-cb7f28b5ee0e4ddfb12700ff9d9d35c8" target="_blank" rel="noopener">«Mountain low poly»</a> di Mehdi Shahsavan,
-      <a href="https://sketchfab.com/3d-models/rock-mountain-with-cave-realistic-version-184293c4ef6f49daa06ea2654a40b6ed" target="_blank" rel="noopener">«Rock Mountain with cave»</a> di Jungle Jim,
       <a href="https://sketchfab.com/3d-models/medieval-castle-98bb6d8a0b2246cc9481b9f02ac655cc" target="_blank" rel="noopener">«Medieval castle»</a> di ben.ford137,
-      <a href="https://sketchfab.com/3d-models/sarcophagus-72e6ec7290f24ceaa034f4bb79a0bf90" target="_blank" rel="noopener">«sarcophagus»</a> di persnetto,
-      <a href="https://sketchfab.com/3d-models/dead-tree-33ccce6111604656a4b5709483670ec3" target="_blank" rel="noopener">«Dead Tree»</a> di MaX3Dd,
       <a href="https://sketchfab.com/3d-models/ice-cluster-free-4d2271f8bf7f400e9a5c8f10812a32de" target="_blank" rel="noopener">«Ice Cluster»</a> di chrismartin1337,
-      <a href="https://sketchfab.com/3d-models/rocks-set-stone-collection-scan-b45a40fd145c4b9ba7bc5351d344db17" target="_blank" rel="noopener">«Rocks Set Stone Collection Scan»</a> di Pers Scans,
-      <a href="https://sketchfab.com/3d-models/stone-bridge-38879ba7169d4944ac3ef85580f5b1a5" target="_blank" rel="noopener">«Stone Bridge»</a> di xplanepilot.
+      <a href="https://sketchfab.com/3d-models/rocks-set-stone-collection-scan-b45a40fd145c4b9ba7bc5351d344db17" target="_blank" rel="noopener">«Rocks Set Stone Collection Scan»</a> di Pers Scans.
       Musica: «Ambience Pack 1 - Sci Fi Horror» di Joth (<a href="https://opengameart.org/content/ambience-pack-1-sci-fi-horror" target="_blank" rel="noopener">CC0</a>).
       Alleggeriti e adattati.</details>
     <script src="Build/{{{ LOADER_FILENAME }}}"></script>
@@ -168,7 +180,26 @@
       var avanz = document.getElementById("avanzamento");
       var titolo = document.getElementById("titolo");
       var dettaglio = document.getElementById("dettaglio");
-      var telefono = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+      var telefono = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent), integrata = false, quota3d = 1;
+      try {   // una scheda grafica integrata disegna bene la scena, ma con meno punti
+        var gp = document.createElement("canvas").getContext("webgl2"), ge = gp && gp.getExtension("WEBGL_debug_renderer_info");
+        integrata = /Intel|UHD|Iris|Vega \d|Radeon\(TM\) Graphics|SwiftShader|llvmpipe|Basic Render/i.test(ge ? gp.getParameter(ge.UNMASKED_RENDERER_WEBGL) : ""); var gx = gp && gp.getExtension("WEBGL_lose_context"); if (gx) gx.loseContext();
+      } catch (e) {}
+      // certi touchpad premono e rilasciano nello stesso istante: Unity guarda il mouse una volta per fotogramma e perderebbe il clic
+      (function () {
+        var giu = 0;
+        window.addEventListener("mousedown", function (e) { if (e.target.id === "unity-canvas") giu = performance.now(); }, true);
+        window.addEventListener("mouseup", function (e) {
+          if (!e.isTrusted || e.target.id !== "unity-canvas" || performance.now() - giu > 60) return;
+          e.stopImmediatePropagation(); var t = e.target, o = { bubbles: true, cancelable: true, view: window, clientX: e.clientX, clientY: e.clientY, screenX: e.screenX, screenY: e.screenY, button: e.button };
+          setTimeout(function () { t.dispatchEvent(new MouseEvent("mouseup", o)); }, 70);
+        }, true);
+      })();
+      // quanti punti disegnare per ogni punto della pagina
+      function densita() {
+        var punti = Math.max(1, window.innerWidth * window.innerHeight), tetto = telefono ? 1.1e6 : integrata ? 1.7e6 : 4.2e6;
+        return Math.min(window.devicePixelRatio || 1, telefono ? 1.25 : 1.5, Math.max(0.6, Math.sqrt(tetto / punti))) * quota3d;
+      }
       createUnityInstance(document.querySelector("#unity-canvas"), {
         arguments: [],
         dataUrl: "Build/{{{ DATA_FILENAME }}}",
@@ -178,12 +209,12 @@
         companyName: "{{{ JSON.stringify(COMPANY_NAME).slice(1, -1) }}}",
         productName: "{{{ JSON.stringify(PRODUCT_NAME).slice(1, -1) }}}",
         productVersion: "{{{ JSON.stringify(PRODUCT_VERSION).slice(1, -1) }}}",
-        devicePixelRatio: telefono ? 1 : Math.min(window.devicePixelRatio || 1, 1.5),   // meno pixel da disegnare: più fluido su telefono
+        devicePixelRatio: densita(),
       }, function (p) {
         avanz.style.width = (p * 100) + "%";
         titolo.textContent = p < 0.9 ? "Discesa in corso… " + Math.round(p * 100 / 0.9) + "%" : "Preparo la voragine…";
       })
-      .then(function (inst) { window.esploraUnity = inst; document.getElementById("caricamento").style.display = "none"; })
+      .then(function (inst) { window.esploraUnity = inst; document.getElementById("caricamento").style.display = "none"; inst.Module.devicePixelRatio = densita(); if (integrata) inst.SendMessage("Esplora", "Comando", "integrata"); if (window.esploraRiquadro) window.esploraRiquadro(true); })
       .catch(function (m) {
         titolo.textContent = "Non riesco ad aprire il 3D su questo dispositivo.";
         dettaglio.textContent = "Serve un browser con WebGL. Puoi continuare con la lettura: " + m;
@@ -231,6 +262,42 @@
         altezzaTestata(); window.addEventListener("resize", altezzaTestata);
         if (window.ResizeObserver) new ResizeObserver(altezzaTestata).observe(testata);
 
+        // quanto schermo copre la scheda: il soggetto si sposta al centro dello spazio libero
+        var riquadro = "";
+        window.esploraRiquadro = function (forza) {
+          if (!window.esploraUnity) return;
+          var x = 0, y = 0;
+          if (!pann.hidden) { var b = pann.getBoundingClientRect(); if (stretto()) y = Math.max(0, window.innerHeight - b.top - testata.offsetHeight) / window.innerHeight; else x = (window.innerWidth - b.left) / window.innerWidth; }
+          var v = x.toFixed(3) + "," + y.toFixed(3);
+          if (v !== riquadro || forza) { riquadro = v; window.esploraUnity.SendMessage("Esplora", "Riquadro", v); }
+        };
+        window.addEventListener("resize", function () { window.esploraRiquadro(); });
+        if (window.ResizeObserver) new ResizeObserver(function () { window.esploraRiquadro(); }).observe(pann);
+
+        // i nomi dei luoghi: Unity dice dove stanno (in millesimi di schermo) e quanto si vedono
+        var nomi = {}, scritte = {}, foglio = $("etichette");
+        fetch("../data/luoghi.json").then(function (r) { return r.json(); }).then(function (d) { d.luoghi.forEach(function (l) { nomi[l.id] = l.nome; }); }).catch(function () {});
+        window.esploraEtichette = function (json) {
+          var d; try { d = JSON.parse(json); } catch (e) { return; }
+          var W = foglio.clientWidth / 1000, H = foglio.clientHeight / 1000, vive = {};
+          d.e.forEach(function (q) {
+            if (!nomi[q.i]) return;
+            var e = scritte[q.i];
+            if (!e) { e = scritte[q.i] = document.createElement("span"); e.textContent = nomi[q.i]; foglio.appendChild(e); }
+            // vicino al bordo destro il nome passa a sinistra del segno (con un po' di gioco, perché non salti avanti e indietro)
+            if (!e.largo || e.dataset.scelto !== String(q.s)) { e.dataset.scelto = q.s; e.largo = e.offsetWidth; }
+            var x = q.x * W, fine = x + e.largo + (e.girato ? 24 : 6); e.girato = fine > foglio.clientWidth && x - e.largo - 12 > 0;
+            e.style.transform = "translate(" + (e.girato ? x - e.largo - 12 : x).toFixed(1) + "px," + (q.y * H).toFixed(1) + "px) translateY(-50%)";
+            e.style.opacity = q.v; vive[q.i] = true;
+          });
+          for (var i in scritte) if (!vive[i] && scritte[i].style.opacity !== "0") scritte[i].style.opacity = 0;
+          var si = d.p ? "1" : "0"; if ($("iscrizione3d").dataset.si !== si) $("iscrizione3d").dataset.si = si;
+        };
+        // sui dispositivi lenti Unity chiede di disegnare meno punti
+        window.esploraRisoluzione = function (quanto) { quota3d = quanto; ridisegna(); };
+        function ridisegna() { var u = window.esploraUnity; if (u && u.Module) u.Module.devicePixelRatio = densita(); }
+        window.addEventListener("resize", ridisegna);
+
         function testo(id, v) { var e = $(id); if (e.textContent !== v) e.textContent = v; }
         function mostra(id, si) { $(id).hidden = !si; }
 
@@ -247,7 +314,8 @@
           $("b-suono").setAttribute("aria-pressed", String(s.suono));
           mostra("tappa3d", s.viaggio && s.tappa > 0); testo("tappa3d", "Tappa " + s.tappa + " di " + s.totale);
 
-          mostra("pannello3d", s.haLuogo);
+          mostra("invito3d", s.haPercorso && s.chiuso && !s.haLuogo && !s.viaggio);
+          mostra("pannello3d", s.haLuogo); window.esploraRiquadro();
           if (!s.haLuogo) { ultimoLuogo = ""; aperta = false; return; }
           if (s.nome !== ultimoLuogo) { ultimoLuogo = s.nome; aperta = false; pann.scrollTop = 0; }
           compatta();

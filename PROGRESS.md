@@ -6,6 +6,21 @@ Tutti i 33 canti: testo da Wikisource, 129 scene, parafrasi di ogni terzina, per
 
 Da fare: rifare con Gemini le immagini XX/4 e XXVIII/3 (scritte nell'immagine); Catone e anime con modelli veri, se se ne sceglie uno; la Geisha Mask (n. 17) non è stata scaricata e non è usata.
 
+## Purgatorio in 3D, seconda versione (23/12/2026)
+
+Il monte di `esplora-purgatorio/` è stato rifatto da capo, allo stesso livello del nuovo Inferno (scena `Purgatorio.unity`, codice in `esplora-unity/Assets/Scripts/`, guida in `esplora/README.md`). Sostituisce la versione descritta sopra. I dati restano quelli di `data/`: nessun file cambiato.
+
+- **Monte**: roccia continua con balze, sette cornici larghe tre corpi (Purg. X 24), scale tagliate nella parete, valletta scavata, Letè ed Eunoè che cadono in cascata, mare con riva e schiuma, 700 alberi, giunchi sulla spiaggia.
+- **Tre giorni di salita**: ogni luogo ha la sua ora, dall'alba sulla spiaggia alle notti con la luna e le quattro stelle, fino al mattino nel Paradiso terrestre. Fra gli iracondi si entra nel fumo.
+- **Figure**: modellate dal programma con Blender (`strumenti/figure_purgatorio.py`): penitenti di ogni cornice, angeli, Catone, i rilievi di marmo dei superbi, Matelda, Beatrice, il carro con il grifone, i seniori, i candelabri. Nessun modello scaricato resta nella build.
+- **Quello che si muove da solo**: gabbiani, stormi attorno al monte, foglie che cadono, la nuvola di fiori attorno al carro (XXX 28-30).
+- **Viaggio**: 13 tratti con un'inquadratura pensata per ogni luogo; Virgilio non c'è più nel Paradiso terrestre.
+- **Pagina**: stessa interfaccia dell'Inferno, con i nomi dei luoghi sopra la scena; una copertina resta finché il monte non è pronto, poi si arriva dal mare con i primi versi della cantica.
+
+Peso: circa 9 MB in tutto (la prima versione ne pesava 13, l'Inferno 12).
+
+**Provato nel browser** (scheda grafica integrata Intel UHD, pannello dell'app): caricamento con copertina, versi e invito; tocco sui luoghi, scheda, scene avanti e indietro, collegamento alla scena nel testo; viaggio, Pausa, Avanti, vista intera, suono; tema chiaro e scuro; formati 651x734, 1280x800 e telefono 375x812 (simulato, non un telefono vero). Fluidità: 60 fotogrammi al secondo in tutti i 14 luoghi e nella vista intera a 814x917; a 1600x1000 da 46 a 60, e dopo pochi secondi la risoluzione adattiva riporta a 60 i luoghi più pesanti. Se il browser frena una finestra coperta, al ritorno la qualità risale da sola. L'Inferno, nelle stesse condizioni, va da 41 a 60.
+
 # PROGRESS — Inferno
 
 Il prototipo (canti I–V) è servito a fissare la qualità; ora l'Inferno è completo.
@@ -17,6 +32,27 @@ Il prototipo (canti I–V) è servito a fissare la qualità; ora l'Inferno è co
 - [x] **Fase 3 – Controllo** — computer e telefono, immagini, indirizzi (15/11/2026)
 - [x] **Fase 4 – Inferno completo** — canti VI–XXXIV con lo stesso livello dei primi cinque (15/11/2026)
 - [x] **Fase 5 – Pubblicazione e controllo dell'Inferno completo nel browser** (15/11/2026)
+
+## Inferno in 3D, seconda versione (22/12/2026)
+
+La voragine di `esplora/` è stata rifatta da capo (scena `Esplora.unity`, codice in `esplora-unity/Assets/Scripts/`, guida in `esplora/README.md`). I dati restano quelli di `data/`: nessun file cambiato.
+
+- **Terreno**: roccia continua con pareti, rampe e ripiani al posto dei dischi; ogni cerchio ha colore d'aria, suolo e clima suoi (Limbo erboso, bufera, pioggia nera, palude dello Stige, mura di Dite, sabbione, dieci bolge con i ponti, ghiaccio di Cocito).
+- **Fuori**: selva, colle con le spalle illuminate, rupe della porta con l'iscrizione. Si parte da lì: toccando la porta la terra brucia e si apre sull'abisso.
+- **Figure**: 69, modellate dal programma con Blender (`strumenti/figure_inferno.py`, `strumenti/figure_scolpite.py`). Dante, Virgilio, Farinata, Minosse, Pluto e i giganti hanno volto, capelli e vesti scolpiti. Dei modelli scaricati restano Caronte, Cerbero, Lucifero, il castello, i massi e il ghiaccio.
+- **Viaggio**: barche di Caronte e Flegias, volo in groppa a Gerione, Anteo che posa i poeti sul ghiaccio; un'inquadratura pensata per ogni tappa; la camera non entra nella roccia e vola da un luogo all'altro.
+- **Pagina**: nomi dei luoghi scritti sopra la scena, iscrizione all'apertura, soggetto sempre centrato nello spazio lasciato libero dalla scheda.
+- **Dispositivi lenti**: tre livelli di dettaglio secondo la distanza, inferno non disegnato a porta chiusa, punti da disegnare limitati sulle grafiche integrate. Se i fotogrammi calano si tolgono un gradino per volta antialias, bagliori larghi e punti; se non serve, si rimettono.
+- **Fuori dalla build**: Alberi, AlberoMorto, Caverna, Colle, Ponte, Sarcofago (prima versione); restano nel repository.
+
+Build rifatta il 23/12/2026: se il browser frena una finestra coperta, al ritorno la qualità risale da sola (come nel Purgatorio).
+
+**Verifiche** (22/12/2026, build definitiva di `esplora/`, 12 MB da scaricare):
+
+- Browser integrato di Claude, scheda Intel UHD: 59-61 fps a 814x917 nella vista intera e in tre cerchi; a 1600x900 59-60 fps nella quinta bolgia, 52 nella vista intera. La prima versione rifatta, prima dell'alleggerimento, ne faceva 30 nella vista intera.
+- Provati nella pagina: tocco sulla porta (apertura e iscrizione), scelta dei luoghi, viaggio, pausa, «Avanti», vista intera, nomi dei luoghi, scheda su schermi stretti, formato telefono 375x812. Nessun errore in console. All'inizio Unity scrive molti avvisi «sound which is not loaded yet» finché il browser non ha decodificato la musica: sono innocui.
+- Purgatorio (condivide `CameraOrbita.cs`): provato in Unity, vista intera, viaggio e «Avanti» senza errori. La sua build non è stata rifatta.
+- Non provato: telefoni e tablet veri, Safari e Firefox, ascolto della musica.
 
 ## Fase 5 – Pubblicazione e controllo (15/11/2026)
 

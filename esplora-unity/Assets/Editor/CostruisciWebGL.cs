@@ -7,9 +7,11 @@ using UnityEngine;
 public static class CostruisciWebGL
 {
     [MenuItem("Esplora/Costruisci WebGL")]
-    public static void Costruisci()
+    public static void Costruisci() { Costruisci("esplora", UnityEditor.WebGL.WasmCodeOptimization.DiskSizeLTO); }   // codice più piccolo, anche se la build è più lenta
+
+    public static void Costruisci(string cartella, UnityEditor.WebGL.WasmCodeOptimization codice)
     {
-        string uscita = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "esplora"));
+        string uscita = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", cartella));
 
         PlayerSettings.productName = "Inferno 3D";
         PlayerSettings.companyName = "CommediaIllustrata";
@@ -21,7 +23,7 @@ public static class CostruisciWebGL
         PlayerSettings.WebGL.template = "PROJECT:Esplora";
         PlayerSettings.SetManagedStrippingLevel(UnityEditor.Build.NamedBuildTarget.WebGL, ManagedStrippingLevel.High);
         PlayerSettings.runInBackground = true;
-        UnityEditor.WebGL.UserBuildSettings.codeOptimization = UnityEditor.WebGL.WasmCodeOptimization.DiskSizeLTO;   // codice più piccolo, anche se la build è più lenta
+        UnityEditor.WebGL.UserBuildSettings.codeOptimization = codice;
         PlayerSettings.stripEngineCode = true;
         PlayerSettings.SplashScreen.show = false;   // il logo di avvio pesava circa 2,7 MB
 
@@ -32,7 +34,8 @@ public static class CostruisciWebGL
             target = BuildTarget.WebGL,
             options = BuildOptions.None
         };
-        var esclusi = EsclusioneModelli.Escludi(EsclusioneModelli.PURGATORIO, false);   // niente modelli del Purgatorio in questa build
+        var fuori = new System.Collections.Generic.List<string>(EsclusioneModelli.PURGATORIO); fuori.AddRange(EsclusioneModelli.IN_DISUSO);
+        var esclusi = EsclusioneModelli.Escludi(fuori.ToArray(), false, EsclusioneModelli.SOLO_PURGATORIO);   // niente modelli del Purgatorio in questa build
         BuildReport r;
         try { r = BuildPipeline.BuildPlayer(opzioni); }
         finally { EsclusioneModelli.Ripristina(esclusi); }

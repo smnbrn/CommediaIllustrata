@@ -30,6 +30,24 @@ public class CameraOrbita : MonoBehaviour
 
     void Start() { bersaglioMorbido = bersaglio; distMorbida = distanza; }
 
+    // salto senza scivolata (prova delle inquadrature, avvio)
+    public void Subito() { bersaglioMorbido = bersaglio; if (automatica) { yaw = yawTarget; pitch = pitchTarget; distanza = distTarget; } distMorbida = distanza; trattoMorbido = -1f; voloDurata = 0f; voloNuovo = false; }
+
+    // volo fino all'inquadratura appena impostata: parte e arriva piano; in salita prende prima quota, in discesa la perde per ultima, così passa sopra la roccia
+    float voloDurata, voloTempo, voloArco; Vector3 voloDa; Quaternion voloGiro; bool voloNuovo;
+    public bool InVolo { get { return voloDurata > 0f || voloNuovo; } }
+    public void Volo(float attesa = 0f, float arco = 0f) { voloDa = transform.position; voloGiro = transform.rotation; voloTempo = -attesa; voloArco = arco; Subito(); voloNuovo = true; }
+
+    void Vola(ref Vector3 pos, ref Quaternion rot)
+    {
+        if (voloNuovo) { voloNuovo = false; float d = Vector3.Distance(voloDa, pos); voloDurata = d < 1f ? 0f : Mathf.Clamp(1.1f + d * 0.013f, 1.3f, 3.6f); }
+        if (voloDurata <= 0f) return; voloTempo += Mathf.Min(Time.unscaledDeltaTime, 0.05f); float u = Mathf.Clamp01(voloTempo / voloDurata); if (u >= 1f) { voloDurata = 0f; return; }
+        float s = Piano(u), su = pos.y > voloDa.y ? Piano(Mathf.Clamp01(u * 1.45f)) : Piano(Mathf.Clamp01((u - 0.31f) * 1.45f)); float alta = pos.y; var q = Vector3.Lerp(voloDa, pos, s); q.y = Mathf.Lerp(voloDa.y, pos.y, su) + voloArco * Mathf.Sin(Mathf.PI * s);
+        // salendo molto lo sguardo si abbassa insieme alla quota, così non perde ciò che sta sotto
+        pos = q; rot = Quaternion.Slerp(voloGiro, rot, pos.y > voloDa.y ? Mathf.Lerp(s, Piano(Mathf.Clamp01(u * 1.75f)), Mathf.InverseLerp(20f, 120f, alta - voloDa.y)) : s);
+    }
+    static float Piano(float t) { return t * t * t * (t * (6f * t - 15f) + 10f); }
+
     public void Vai(Vector3 punto, float dist)
     {
         bersaglio = punto;
@@ -72,7 +90,7 @@ public class CameraOrbita : MonoBehaviour
             else if (!su)
             {
                 if ((pos - inizio).magnitude > 12f) trascinato = true;
-                if (trascinato) { automatica = false; yaw += delta.x * 0.25f; pitch = Mathf.Clamp(pitch - delta.y * 0.25f, -80f, 85f); }
+                if (trascinato) { automatica = false; yaw += delta.x * 0.25f; pitch = Mathf.Clamp(pitch - delta.y * 0.25f, altoMin, 85f); }
             }
             if (su && !trascinato && Time.unscaledTime - tempoInizio < 0.5f)
             {
@@ -114,6 +132,11 @@ public class CameraOrbita : MonoBehaviour
     public System.Func<float, float> LiberoRaggio;
     // Alternativa per scene dove la camera sta fuori da un solido (il monte del Purgatorio): vero se il punto è nella roccia.
     public System.Func<Vector3, bool> Ostacolo;
+    // Alternativa per la voragine: dati il punto guardato e la posizione voluta, quanto è libera la visuale (in unità).
+    // La camera si avvicina subito davanti a un ostacolo e si riallontana piano.
+    public System.Func<Vector3, Vector3, float> Tratto;
+    float trattoMorbido = -1f;
+    public float altoMin = -80f;   // quanto si può guardare dal basso (gradi)
     const float MARGINE = 1.2f;   // distanza minima dal terreno
 
     // vero se il punto e in aria: sopra la pianura o dentro la voragine, lontano dalle pareti e dai gradini
@@ -163,7 +186,15 @@ public class CameraOrbita : MonoBehaviour
         var rot = Quaternion.Euler(pitch, yaw, 0f);
         Vector3 pos = bersaglioMorbido - rot * Vector3.forward * distMorbida;
         // la camera non entra mai nel terreno: se la posizione cade nella roccia, la si avvicina al punto guardato
-        if (Ostacolo != null && !Libero(pos))
+        if (Tratto != null)
+        {
+            float voluta = distMorbida, libera = Mathf.Min(voluta, Tratto(bersaglioMorbido, pos));
+            if (trattoMorbido < 0f || trattoMorbido > voluta) trattoMorbido = voluta;
+            trattoMorbido = libera < trattoMorbido ? Mathf.Lerp(trattoMorbido, libera, 1f - Mathf.Exp(-14f * Time.unscaledDeltaTime)) : Mathf.Lerp(trattoMorbido, libera, 1f - Mathf.Exp(-2.2f * Time.unscaledDeltaTime));
+            if (libera >= voluta - 0.01f && voluta - trattoMorbido < 0.05f) trattoMorbido = voluta;
+            pos = bersaglioMorbido - rot * Vector3.forward * Mathf.Min(trattoMorbido, libera + 0.6f);
+        }
+        else if (Ostacolo != null && !Libero(pos))
         {
             // la camera non entra mai in un solido (monte, rocce, alberi, figure): dalla posizione voluta verso il punto guardato
             // si prende il primo punto libero
@@ -202,6 +233,7 @@ public class CameraOrbita : MonoBehaviour
             else pos = da;
             if ((bersaglioMorbido - pos).sqrMagnitude > 0.01f) rot = Quaternion.LookRotation(bersaglioMorbido - pos, Vector3.up);
         }
+        if (InVolo) Vola(ref pos, ref rot);
         transform.position = pos;
         transform.rotation = rot;
         if (scossa > 0.001f)
